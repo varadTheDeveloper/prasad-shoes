@@ -158,8 +158,8 @@ Server-only changes do not need a new APK.
   replies go to the owner; asks first, warns when parcels were already sent; same safety as Send to Owner, audit `POST_OFFICE_EMAIL` /
   `POST_OWNER_EMAIL` with order ids only). Nothing here marks orders printed.
   `services/postExcel.ts` = India Post's booking sheet like his own "SP COD 21.12.2026.xlsx": sheet `ArticleDetails`, headings in rows 2-6,
-  the 46 column names in row 7 (don't rename, "LENGTH " really ends with a space), parcels from row 8. COD first, PREPAID below without a
-  price (client). Box 33 × 21 × 6 always (he changes the rare big one in the Excel). Address = two short lines (≤ 50 letters,
+  the 46 column names in row 7 (don't rename, "LENGTH " really ends with a space), parcels from row 8. COD first, then 5 empty rows
+  (`PREPAID_GAP`, client: "at least 4-5"), then PREPAID without a price; serial numbers run on. Box 33 × 21 × 6 always (he changes the rare big one in the Excel). Address = two short lines (≤ 50 letters,
   `addressLines`), line 2 = city when short. State in the pincode's spelling. Fixed texts in `POST_FIXED`.
 - **Sessions + Forgot password** (16 Nov 2026, migration 006): every token carries `users.token_version` (`tv`) and its own id (`jti`).
   Password change (answers a fresh token for this device), owner's staff reset, email reset and `npm run seed` raise token_version →

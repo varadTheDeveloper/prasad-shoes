@@ -196,21 +196,28 @@ function cell(ref: string, v: Cell | boolean, s: number): string {
   return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`;
 }
 
+/** Empty rows between the last COD and the first PREPAID parcel (client, 29 Dec 2026: "at least 4-5"). */
+export const PREPAID_GAP = 5;
+
 /** The Excel file. day = 'YYYY-MM-DD' (the day it is made, India time). */
 export async function buildPostExcel(orders: PostOrder[], day: string): Promise<{ file: Buffer; name: string }> {
   const date = day.split('-').reverse().join('.'); // 21.12.2026
-  const rows = codFirst(orders).map((o, i) => postRow(o, i + 1));
+  const sorted = codFirst(orders);
+  const cod = sorted.filter((o) => o.payment_type === 'COD').length;
+  const gap = cod && cod < sorted.length ? PREPAID_GAP : 0; // only when the sheet has both
+  // The serial number runs on over the gap, as in his own files.
+  const rows = sorted.map((o, i) => ({ r: 8 + i + (i >= cod ? gap : 0), cells: postRow(o, i + 1) }));
   const one = (r: number, ht: number, v: string, s: number) => `<row r="${r}" ht="${ht}" customHeight="1">${cell(`A${r}`, v, s)}</row>`;
   const last = colName(COLS.length - 1); // AT
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<dimension ref="A2:${last}${7 + rows.length}"/>
+<dimension ref="A2:${last}${rows.at(-1)?.r ?? 7}"/>
 <sheetViews><sheetView workbookViewId="0" zoomScale="80"><pane ySplit="7" topLeftCell="A8" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="B8" sqref="B8"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${COLS.map(([, w], i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
 <sheetData>${one(2, 25.8, POST_FIXED.title, 1)}${one(3, 21, `Customer ID : ${COD_FIXED.customerId} , Contract ID - ${COD_FIXED.contractId}`, 2)}${one(4, 31.2, `Date : ${date}`, 3)}${one(5, 21, POST_FIXED.contact, 2)}${one(6, 21, POST_FIXED.email, 2)}
 <row r="7" ht="90" customHeight="1">${COLS.map(([h, , red], i) => cell(`${colName(i)}7`, h, red ? 4 : 5)).join('')}</row>
-${rows.map((r, ri) => `<row r="${ri + 8}" ht="18" customHeight="1">${r.map((v, i) => cell(`${colName(i)}${ri + 8}`, v, 6)).join('')}</row>`).join('')}</sheetData>
+${rows.map(({ r, cells }) => `<row r="${r}" ht="18" customHeight="1">${cells.map((v, i) => cell(`${colName(i)}${r}`, v, 6)).join('')}</row>`).join('')}</sheetData>
 <mergeCells count="5"><mergeCell ref="A2:P2"/><mergeCell ref="A3:P3"/><mergeCell ref="A4:Q4"/><mergeCell ref="A5:F5"/><mergeCell ref="A6:P6"/></mergeCells>
 <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
 <pageSetup paperSize="9" orientation="landscape"/>

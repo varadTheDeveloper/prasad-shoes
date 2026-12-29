@@ -187,7 +187,9 @@ function cell(ref: string, v: Cell | boolean, s: number): string {
 /** The Excel file. day = 'YYYY-MM-DD' (the day it is made, India time). */
 export async function buildPostExcel(orders: PostOrder[], day: string): Promise<{ file: Buffer; name: string; noWeight: number }> {
   const date = day.split('-').reverse().join('.'); // 21.12.2026
-  const rows = orders.map((o, i) => postRow(o, i + 1));
+  // Client, 29 Dec 2026: all COD parcels first, the PREPAID ones below them (no price), one running serial number.
+  const sorted = [...orders.filter((o) => o.payment_type === 'COD'), ...orders.filter((o) => o.payment_type !== 'COD')];
+  const rows = sorted.map((o, i) => postRow(o, i + 1));
   const one = (r: number, ht: number, v: string, s: number) => `<row r="${r}" ht="${ht}" customHeight="1">${cell(`A${r}`, v, s)}</row>`;
   const last = colName(COLS.length - 1); // AT
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

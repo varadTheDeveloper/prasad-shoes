@@ -151,7 +151,7 @@ Server-only changes do not need a new APK.
   **Barcode is left empty** – he sticks and types them (his numbers don't run in order, never guess them). Weight = grams from the order's
   weight (`weightGrams`), empty when unclear. Box 33 × 21 × 6 always (he changes the rare big one himself). Address = two short lines
   (≤ 50 letters, `addressLines`; client: "keep that simple or shorten"), line 2 = city when short. State in the pincode's spelling.
-  Fixed texts in `POST_FIXED`. His file has PREPAID + COD together, so the app asks "Add the PREPAID orders too?" (`PostExcelSheet.tsx`,
+  Fixed texts in `POST_FIXED`. His file has PREPAID + COD together, COD first, then PREPAID below without a price (client), so the app asks "Add the PREPAID orders too?" (`PostExcelSheet.tsx`,
   same dates + printed filter).
 - **Sessions + Forgot password** (16 Nov 2026, migration 006): every token carries `users.token_version` (`tv`) and its own id (`jti`).
   Password change (answers a fresh token for this device), owner's staff reset, email reset and `npm run seed` raise token_version →

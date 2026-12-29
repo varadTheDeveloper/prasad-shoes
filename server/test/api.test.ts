@@ -318,7 +318,7 @@ test('Excel export (.xlsx): owner gets every matching order with all details, st
   assert.equal((await call('GET', `/orders/export?from=${day}&to=${day}`, undefined, staff)).status, 403);
 });
 
-test('Post Office Excel: owner only, the picked orders in the picked order, not marked printed', { skip }, async () => {
+test('Post Office Excel: owner only, COD first then PREPAID whatever was picked first, not marked printed', { skip }, async () => {
   const mk = async (x: Record<string, unknown>) => (await call('POST', '/orders', { ...order(x), client_request_id: randomUUID() }, owner)).data;
   const a = await mk({ ship_name: 'Post First', payment_type: 'COD', amount: 1799, weight: '800 g' });
   const b = await mk({ ship_name: 'Post Second' });
@@ -328,7 +328,7 @@ test('Post Office Excel: owner only, the picked orders in the picked order, not 
   assert.equal(r.headers.get('x-no-weight'), '1');
   const JSZip = (await import('jszip')).default;
   const x = await (await JSZip.loadAsync(Buffer.from(r.data))).file('xl/worksheets/sheet1.xml')!.async('string');
-  assert.ok(x.indexOf('Post Second') > 0 && x.indexOf('Post Second') < x.indexOf('Post First'));
+  assert.ok(x.indexOf('Post First') > 0 && x.indexOf('Post First') < x.indexOf('Post Second'));
   assert.equal((await call('GET', `/orders/${a.id}`, undefined, owner)).data.is_printed, false);
   assert.equal((await call('POST', '/labels/post-excel', { orderIds: [a.id] }, staff)).status, 403);
   assert.equal((await call('POST', '/labels/post-excel', { orderIds: [a.id] })).status, 401);

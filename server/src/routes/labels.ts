@@ -241,8 +241,8 @@ r.post(
 );
 
 // ------------------------------------------------------------------ POST /api/labels/post-excel (owner only)
-// "Post Office Excel": the India Post booking sheet for the ticked orders, in the order picked (the same order as
-// the Word labels). The barcode column is left empty. Orders are NOT marked printed.
+// "Post Office Excel": the India Post booking sheet for the ticked orders: COD first, PREPAID below, each in the order
+// picked (the same order as the Word labels). The barcode column is left empty. Orders are NOT marked printed.
 r.post(
   '/post-excel',
   requireAdmin,

@@ -49,3 +49,14 @@ test('the file: same sheet name, headings in rows 2-6, column names in row 7, pa
   assert.match(x, /<c r="J8" s="6" t="b"><v>0<\/v>/); // FALSE
   assert.ok(x.includes('A &amp; B &lt;Shop&gt;') && !x.includes('r="10"'));
 });
+
+test('client 29 Dec 2026: COD parcels first, PREPAID below them without a price, serial numbers run on', async () => {
+  const p = (n: string) => ({ ...base, ship_name: n, payment_type: 'PREPAID' as const, amount: 1299 });
+  const c = (n: string) => ({ ...base, ship_name: n });
+  const { file } = await buildPostExcel([p('P1'), c('C1'), p('P2'), c('C2'), c('C3')], '2026-12-29');
+  const x = await (await JSZip.loadAsync(file)).file('xl/worksheets/sheet1.xml')!.async('string');
+  const at = (ref: string) => x.match(new RegExp(`<c r="${ref}"[^>]*?(?:/>|>(.*?)</c>)`))?.[1]?.replace(/<[^>]+>/g, '') ?? '';
+  const rows = [8, 9, 10, 11, 12].map((r) => [at(`A${r}`), at(`F${r}`), at(`O${r}`), at(`P${r}`)]);
+  assert.deepEqual(rows, [['1', 'C1', 'COD', '1799'], ['2', 'C2', 'COD', '1799'], ['3', 'C3', 'COD', '1799'], ['4', 'P1', '', ''], ['5', 'P2', '', '']]);
+  assert.ok(!x.includes('1299'));
+});

@@ -1,6 +1,7 @@
-// "Post Office Excel" screen (owner only): the India Post booking sheet for all orders of a day.
+// "Post Office Excel" screen (owner only): the India Post booking sheet for the PRINTED orders of a day
+// (client, 29 Dec 2026: no label = not posted, so an order not printed yet never gets into the sheet).
 //   GET  /api/post/list?from=&to=               -> the parcels saved on those days with barcode and weight, COD first
-//                                                  (no dates = the last day any order was saved)
+//                                                  (no dates = the last day with printed orders)
 //   PUT  /api/post/item   {id, barcode, grams}  -> saves one parcel's barcode / weight while he types or scans
 //   POST /api/post/excel  {orderIds}            -> the .xlsx (barcodes not typed yet stay empty)
 //   POST /api/post/email  {orderIds, to, client_request_id} -> the same file to OWNER_EMAIL or POST_OFFICE_EMAIL
@@ -29,12 +30,14 @@ const COLS = 'id, ship_name, address, landmark, district, state, pincode, mobile
 async function load(orderIds: number[]): Promise<Row[]> {
   const ids = [...new Set(orderIds)];
   const { rows } = await q(
-    `SELECT ${COLS} FROM orders WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
+    `SELECT ${COLS}, is_printed FROM orders WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
     [ids],
   );
   const byId = new Map(rows.map((o) => [o.id, o]));
   const missing = ids.filter((id) => !byId.has(id)).length;
   if (missing) throw new HttpError(400, 'VALIDATION', `${missing} of the selected orders no longer exist. Refresh the list and try again.`);
+  const open = rows.filter((o) => !o.is_printed).length;
+  if (open) throw new HttpError(400, 'VALIDATION', `${open} of these orders are not printed yet. Print their labels first.`);
   return ids.map((id) => byId.get(id)) as Row[];
 }
 
@@ -55,17 +58,25 @@ r.get(
   '/list',
   h(async (req, res) => {
     let { from, to } = z.object({ from: isoDay.optional(), to: isoDay.optional() }).parse(req.query);
+    const picked = !!from && !!to;
     if (!from || !to) {
-      const last = (await q(`SELECT to_char(max(created_at), 'YYYY-MM-DD') AS day FROM orders WHERE deleted_at IS NULL`)).rows[0].day as string | null;
+      const last = (
+        await q(`SELECT to_char(coalesce(max(created_at) FILTER (WHERE is_printed), max(created_at)), 'YYYY-MM-DD') AS day FROM orders WHERE deleted_at IS NULL`)
+      ).rows[0].day as string | null;
       from = to = last ?? istDate();
     }
     const { rows } = await q(
-      `SELECT ${COLS} FROM orders WHERE deleted_at IS NULL AND created_at >= $1::date AND created_at < ($2::date + 1)
+      `SELECT ${COLS} FROM orders WHERE deleted_at IS NULL AND is_printed AND created_at >= $1::date AND created_at < ($2::date + 1)
         ORDER BY id DESC LIMIT ${MAX_PARCELS + 1}`,
       [from, to],
     );
     if (rows.length > MAX_PARCELS) throw new HttpError(400, 'VALIDATION', `More than ${MAX_PARCELS} orders in these dates. Pick fewer days.`);
     const orders = codFirst(rows as Row[]);
+    const waiting = await q(
+      `SELECT count(*) FILTER (WHERE payment_type = 'COD')::int AS cod, count(*) FILTER (WHERE payment_type <> 'COD')::int AS prepaid
+         FROM orders WHERE deleted_at IS NULL AND NOT is_printed AND created_at >= $1::date AND ($2::date IS NULL OR created_at < ($2::date + 1))`,
+      [from, picked ? to : null],
+    );
     const ids = orders.map((o) => o.id);
     // Were some of them already emailed to the post office? (order ids only – no customer details in the log)
     const sent = await q(
@@ -78,6 +89,7 @@ r.get(
       from,
       to,
       items: orders.map(toItem),
+      notPrinted: { COD: waiting.rows[0].cod, PREPAID: waiting.rows[0].prepaid },
       ownerEmail: mailReady() ? env.mail.ownerEmails.join(', ') : '',
       postEmail: postOfficeReady() ? env.mail.postEmails.join(', ') : '',
       sentAt: sent.rows[0].at,

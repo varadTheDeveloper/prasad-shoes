@@ -358,7 +358,9 @@ const MR: Record<string, string> = {
   '{n} parcels': '{n} पार्सल',
   '⬇ Download Excel ({n} parcels)': '⬇ Excel डाउनलोड करा ({n} पार्सल)',
   '✉ Post Office': '✉ पोस्ट ऑफिस',
-  'No orders on these dates. Pick another day above.': 'या तारखांना ऑर्डर नाहीत. वर दुसरा दिवस निवडा.',
+  'No printed orders on these dates. Pick another day above.': 'या तारखांना प्रिंट झालेल्या ऑर्डर नाहीत. वर दुसरा दिवस निवडा.',
+  '{n} not printed yet (COD {c} · PREPAID {p}), so not in this Excel. Print their labels first.':
+    '{n} ऑर्डर अजून प्रिंट झाल्या नाहीत (COD {c} · PREPAID {p}), म्हणून या Excel मध्ये नाहीत. आधी त्यांची लेबल्स प्रिंट करा.',
   '{n} left out of the Excel · put back': '{n} Excel मधून वगळली · परत घ्या',
   'Leave out': 'वगळा',
   'Barcode and grams ({a} of {b} filled): optional for the download. Scan or type them; only the 9 digits are enough. Saved by itself.':

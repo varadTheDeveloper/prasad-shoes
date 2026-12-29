@@ -323,13 +323,21 @@ test('Post Office screen: owner only, COD first, barcodes and weights saved once
   const code = () => `EY${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}IN`;
   const a = await mk({ ship_name: 'Post First', payment_type: 'COD', amount: 1799, weight: '800 g' });
   const b = await mk({ ship_name: 'Post Second' });
+  const c = await mk({ ship_name: 'Post Not Printed', payment_type: 'COD', amount: 999 });
   const ids = [b.id, a.id];
+  // no label printed = not in the sheet (client, 29 Dec 2026)
+  const early = await call('POST', '/post/excel', { orderIds: ids }, owner);
+  assert.equal(early.status, 400);
+  assert.match(JSON.stringify(early.data), /2 of these orders are not printed yet/);
+  assert.equal((await call('POST', '/labels', { orderIds: ids }, owner)).status, 200);
   for (const [m, p, body] of [['GET', 'list', undefined], ['PUT', 'item', { id: a.id, barcode: null, grams: null }], ['POST', 'excel', { orderIds: ids }]] as const) {
     assert.equal((await call(m, `/post/${p}`, body, staff)).status, 403, p);
     assert.equal((await call(m, `/post/${p}`, body)).status, 401, p);
   }
   const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const l = (await call('GET', '/post/list', undefined, owner)).data; // no dates: the last day with orders
+  const l = (await call('GET', '/post/list', undefined, owner)).data; // no dates: the last day with printed orders
+  assert.ok(!l.items.some((i: any) => i.id === c.id) && l.notPrinted.COD >= 1);
+  assert.equal((await call('POST', '/post/excel', { orderIds: [a.id, c.id] }, owner)).status, 400);
   assert.deepEqual([l.from, l.to], [day, day]);
   const types = l.items.map((i: any) => i.payment_type).join();
   assert.match(types, /^(COD,?)+(PREPAID,?)+$/); // both together, COD first
@@ -355,7 +363,6 @@ test('Post Office screen: owner only, COD first, barcodes and weights saved once
   const JSZip = (await import('jszip')).default;
   const x = await (await JSZip.loadAsync(Buffer.from(r.data))).file('xl/worksheets/sheet1.xml')!.async('string');
   assert.ok(x.indexOf(c1) > 0 && x.indexOf(c1) < x.indexOf('Post First') && x.indexOf('Post First') < x.indexOf(c2));
-  assert.equal((await call('GET', `/orders/${a.id}`, undefined, owner)).data.is_printed, false);
   assert.equal((await call('POST', '/post/excel', { orderIds: [a.id, 99999999] }, owner)).status, 400);
   assert.equal((await call('POST', '/post/excel', { orderIds: [] }, owner)).status, 400);
   // a deleted order gives its barcode free

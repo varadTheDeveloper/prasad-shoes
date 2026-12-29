@@ -146,8 +146,9 @@ Server-only changes do not need a new APK.
   10 per hour (audit_logs `LABEL_EMAIL`). Never log customer details.
   Tests: `test/email.test.ts` with a fake Resend server (`RESEND_TEST_PORT`; API runs with `RESEND_API_URL=http://127.0.0.1:<port>`).
 - **Post Office Excel** (client's video + his 9 files, 29 Dec 2026; owner only; Orders tab: third button under PREPAID / COD → screen
-  `app/post-office.tsx`, `routes/post.ts`). Made simple on Varad's request: it opens with ALL orders of the last day any was saved, PREPAID
+  `app/post-office.tsx`, `routes/post.ts`). Made simple on Varad's request: it opens with the PRINTED orders of the last day that has any, PREPAID
   and COD together (`GET /api/post/list?from=&to=`, no dates = last day; two dates on top for other days), Download on top, no ticking.
+  Printed only (Varad, 29 Dec 2026: no label = not posted): others are counted in a yellow note (`notPrinted`), the server refuses them.
   ✕ on a row leaves a parcel out of this sheet only. Each parcel has a Barcode and a Grams box (optional for Download / Email to owner),
   saved with the order when he leaves the box (`PUT /api/post/item`; `orders.barcode`, migration 009, unique, freed when the order is
   deleted). A USB scanner types + Enter → next empty box. `shared/barcode.ts`: only the 9 digits are enough ("585201264" →

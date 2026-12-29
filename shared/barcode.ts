@@ -29,7 +29,9 @@ export interface PostItem {
 export interface PostList {
   from: string; // the days shown, 'YYYY-MM-DD'
   to: string;
-  items: PostItem[];
+  items: PostItem[]; // printed orders only
+  /** Orders of these days (and later ones, when no day was picked) whose label is not printed yet: not in the sheet. */
+  notPrinted: { COD: number; PREPAID: number };
   ownerEmail: string; // '' = email not set up on the server
   postEmail: string; // '' = POST_OFFICE_EMAIL not set on the server
   /** Last time some of these parcels were emailed to the post office (ISO time) and how many. */

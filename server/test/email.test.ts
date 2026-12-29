@@ -281,6 +281,7 @@ const POST_EMAILS = (process.env.TEST_POST_EMAIL ?? 'post@test.local').split(','
 test('Post Office email: only a complete sheet goes to the post office, once; the owner can get an unfinished one', { skip }, async () => {
   const a = await newOrder('Post Mail One', { payment_type: 'COD', amount: 1799, weight: '800 g' });
   const b = await newOrder('Post Mail Two');
+  assert.equal((await call('POST', '/labels', { orderIds: [a, b] }, owner)).status, 200); // only printed orders go into the sheet
   const post = (to: string, id: string = randomUUID(), token = owner) => call('POST', '/post/email', { orderIds: [a, b], to, client_request_id: id }, token);
   assert.equal((await post('owner', randomUUID(), staff)).status, 403);
   const n = inbox.length;

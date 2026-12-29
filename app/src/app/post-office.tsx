@@ -26,8 +26,8 @@ const toDraft = (i: PostItem): Draft => {
 };
 
 /**
- * Post Office Excel (owner; client, 29 Dec 2026). Opens with every order of the last day any was saved, PREPAID and COD
- * together (COD first), so Download Excel is one tap. Another day: the dates on top. ✕ leaves a parcel out of this
+ * Post Office Excel (owner; client, 29 Dec 2026). Opens with the PRINTED orders of the last day that has any, PREPAID
+ * and COD together (COD first), so Download Excel is one tap. Orders not printed yet are only counted in a yellow note. Another day: the dates on top. ✕ leaves a parcel out of this
  * sheet (the order stays). Barcode and grams are optional for Download and Email to owner; every box is saved with
  * the order when he leaves it. Send to Post Office only when every parcel is complete.
  */
@@ -185,6 +185,7 @@ export default function PostOffice() {
   // Another day picked but not loaded yet: never show (or download) the old day under the new date.
   const stale = !!list && !!dates && (list.from !== dates.from || list.to !== dates.to);
   const cod = items.filter((i) => i.payment_type === 'COD').length;
+  const waiting = (list?.notPrinted?.COD ?? 0) + (list?.notPrinted?.PREPAID ?? 0);
 
   return (
     <Page title={t('Post Office Excel')}>
@@ -206,6 +207,12 @@ export default function PostOffice() {
         <Loading />
       ) : (
         <>
+          {waiting ? (
+            <Banner
+              kind="warn"
+              text={t('{n} not printed yet (COD {c} · PREPAID {p}), so not in this Excel. Print their labels first.', { n: waiting, c: list.notPrinted.COD, p: list.notPrinted.PREPAID })}
+            />
+          ) : null}
           {items.length ? (
             <View style={[st.top, !open && { backgroundColor: C.okTint }]}>
               <Text style={{ fontSize: 18, fontWeight: '700', color: open ? C.action : C.ok }}>
@@ -242,7 +249,7 @@ export default function PostOffice() {
               ) : null}
             </View>
           ) : (
-            <Banner kind="info" text={t('No orders on these dates. Pick another day above.')} />
+            <Banner kind="info" text={t('No printed orders on these dates. Pick another day above.')} />
           )}
           {msg ? <Banner kind={msg.kind} text={msg.text} /> : null}
           {left.size ? (

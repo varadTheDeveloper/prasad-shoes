@@ -227,3 +227,5 @@ Emails are sent with **Resend** (resend.com). The owner's address, the API key a
 4. `pm2 restart prasad-api --update-env`.
 5. More than one recipient: separate them with commas, e.g. `OWNER_EMAIL=jodakolhapuri@gmail.com,varadmodhekar101@gmail.com`.
    To change or remove a recipient later, edit only `OWNER_EMAIL` and restart – no code change, no new APK.
+6. **Send to Post Office** (Post Office Excel screen): add `POST_OFFICE_EMAIL=` with the post office's booking address to the same
+   `server/.env` and restart. Without it that button stays off; Download Excel and Email to owner still work.

@@ -276,6 +276,41 @@ test('Excel email: no orders for the filters = clear error, nothing sent', { ski
   assert.equal(inbox.length, before);
 });
 
+// ------------------------------------------------------------------ Post Office Excel: to the owner / the post office
+const POST_EMAILS = (process.env.TEST_POST_EMAIL ?? 'post@test.local').split(',').map((x) => x.trim());
+test('Post Office email: only a complete sheet goes to the post office, once; the owner can get an unfinished one', { skip }, async () => {
+  const a = await newOrder('Post Mail One', { payment_type: 'COD', amount: 1799, weight: '800 g' });
+  const b = await newOrder('Post Mail Two');
+  const post = (to: string, id: string = randomUUID(), token = owner) => call('POST', '/post/email', { orderIds: [a, b], to, client_request_id: id }, token);
+  assert.equal((await post('owner', randomUUID(), staff)).status, 403);
+  const n = inbox.length;
+  assert.equal((await post('someone@example.com')).status, 400); // the app cannot name a recipient
+  const early = await post('post');
+  assert.equal(early.status, 400);
+  assert.match(early.data.error.message, /2 parcels have no barcode or weight/);
+  assert.equal(inbox.length, n);
+  assert.equal((await post('owner')).status, 200); // unfinished is fine for the owner
+  assert.deepEqual(inbox.at(-1)!.to, OWNER_EMAILS);
+  const code = () => `EY${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}IN`;
+  const [c1, c2] = [code(), code()];
+  assert.equal((await call('PUT', '/post/item', { id: a, barcode: c1, grams: 800 }, owner)).status, 200);
+  assert.equal((await call('PUT', '/post/item', { id: b, barcode: c2, grams: 990 }, owner)).status, 200);
+  assert.equal((await call('POST', '/post/list', { orderIds: [a, b] }, owner)).data.sentAt, null);
+  const id = randomUUID();
+  const [r1, r2] = [await post('post', id), await post('post', id)];
+  assert.deepEqual([r1.status, r2.status, r2.data.repeated], [200, 200, true]);
+  assert.equal(inbox.length, n + 2);
+  const m = inbox.at(-1) as Mail & { reply_to?: string[] };
+  assert.deepEqual(m.to, POST_EMAILS);
+  assert.deepEqual(m.reply_to, OWNER_EMAILS); // the post office's answer reaches the owner
+  assert.match(m.subject, /^PRASAD SHOES, Customer ID : 1634841966 , Contract ID - 41282773 EXCEL FILE DATED \d\d\/\d\d\/\d{4}$/);
+  assert.match(m.text, /Parcels: 2 \(COD 1, Prepaid 1\)/);
+  const x = unzip(attachment(m).bytes, 'xl/worksheets/sheet1.xml');
+  assert.ok(x.includes(c1) && x.includes(c2));
+  const l = (await call('POST', '/post/list', { orderIds: [a, b] }, owner)).data;
+  assert.ok(l.sentAt && l.sentCount === 2);
+});
+
 test('at most 10 emails per hour per owner', { skip }, async () => {
   let last = 200;
   for (let i = 0; i < 12 && last === 200; i++) last = (await send([ids[0]])).status;

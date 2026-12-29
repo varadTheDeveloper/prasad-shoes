@@ -5,6 +5,7 @@ import { errorHandler } from './errors';
 import { requireAuth } from './middleware/auth';
 import authRoutes, { meRouter } from './routes/auth';
 import orderRoutes from './routes/orders';
+import postRoutes from './routes/post';
 import labelRoutes, { printPageRouter } from './routes/labels';
 import userRoutes, { permissionsRouter } from './routes/users';
 import shopRoutes, { statsRouter } from './routes/shop';
@@ -26,7 +27,7 @@ export function createApp() {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-File-Name, X-Batch-Id, X-Page-Count, X-No-Weight');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-File-Name, X-Batch-Id, X-Page-Count');
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
     next();
@@ -46,6 +47,7 @@ export function createApp() {
   app.use('/api/orders', requireAuth, orderRoutes);
   app.use('/api/print', printPageRouter); // one-time print pages (no login; see routes/labels.ts)
   app.use('/api/labels', requireAuth, labelRoutes);
+  app.use('/api/post', requireAuth, postRoutes);
   app.use('/api/users', requireAuth, userRoutes);
   app.use('/api/permissions', requireAuth, permissionsRouter);
   app.use('/api/shop', requireAuth, shopRoutes);

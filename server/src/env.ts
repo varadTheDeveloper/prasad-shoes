@@ -26,6 +26,11 @@ export const env = {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)),
+    /** "Send to Post Office" (Post Office Excel): the post office's booking address(es). Server only. */
+    postEmails: (process.env.POST_OFFICE_EMAIL ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)),
     resendKey: (process.env.RESEND_API_KEY ?? '').trim(),
     resendUrl: (process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/+$/, ''),
     from: (process.env.EMAIL_FROM ?? '').trim(),

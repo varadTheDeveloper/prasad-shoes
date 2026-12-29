@@ -36,6 +36,7 @@ function Gate() {
         <Stack.Screen name="change-password" />
         <Stack.Screen name="order/[id]" />
         <Stack.Screen name="labels" />
+        <Stack.Screen name="post-office" />
         <Stack.Screen name="staff/[id]" />
       </Stack.Protected>
     </Stack>

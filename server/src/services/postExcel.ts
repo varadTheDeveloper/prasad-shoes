@@ -1,7 +1,7 @@
 // "Post Office Excel": the India Post bulk booking sheet Prasad emails to the post office every day.
 // Same sheet as his own file "SP COD 21.12.2026.xlsx": sheet name ArticleDetails, 4 heading lines, the 46 column
-// names in row 7 (red = always filled), one parcel per row from row 8. The barcode column stays empty: he sticks
-// the India Post barcodes himself and types them (his numbers do not run in order, so the app cannot guess them).
+// names in row 7 (red = always filled), one parcel per row from row 8. The barcode is the one typed / scanned on the
+// Post Office screen (his numbers do not run in order, so the app never guesses them); empty when not typed yet.
 import JSZip from 'jszip';
 import { COD_FIXED } from '../../../shared/cod';
 import { toAsciiDigits } from '../../../shared/parser';
@@ -85,6 +85,7 @@ export interface PostOrder {
   payment_type: 'COD' | 'PREPAID';
   amount: number | string | null;
   weight: string | null;
+  barcode?: string | null;
 }
 
 /** Weight in grams as India Post wants it: "800 g" / "800" -> 800, "1.2 kg" -> 1200, "1 kg 200 g" -> 1200.
@@ -125,16 +126,27 @@ export function addressLines(o: Pick<PostOrder, 'address' | 'landmark'>, city: s
   return [l1.replace(/,$/, ''), l2.replace(/,$/, '') || city];
 }
 
+/** District as written, else the pincode's. */
+export const postCity = (o: Pick<PostOrder, 'district' | 'pincode'>): string =>
+  (o.district ?? '').trim() || checkPincode({ pincode: o.pincode } as any).districts[0] || '';
+
+/** Client, 29 Dec 2026: all COD parcels first, the PREPAID ones below them. */
+export const codFirst = <T extends { payment_type: string }>(orders: T[]): T[] => [
+  ...orders.filter((o) => o.payment_type === 'COD'),
+  ...orders.filter((o) => o.payment_type !== 'COD'),
+];
+
 /** One parcel = one row of 46 cells. true / false are Excel's TRUE / FALSE. */
 export function postRow(o: PostOrder, serial: number): (Cell | boolean)[] {
   const pin = checkPincode({ pincode: o.pincode, address: o.address, landmark: o.landmark, district: o.district, state: o.state } as any);
-  const city = (o.district ?? '').trim() || pin.districts[0] || '';
+  const city = postCity(o);
   // The pincode's own spelling ("Maharashtra") unless the customer really wrote another state.
   const state = (pin.found && !pin.mismatch.state && pin.state) || (o.state ?? '').trim();
   const [line1, line2] = addressLines(o, city);
   const cod = o.payment_type === 'COD';
   const v: Record<string, Cell | boolean> = {
     'SERIAL NUMBER': serial,
+    'BARCODE NO': o.barcode ?? null,
     'PHYSICAL WEIGHT': weightGrams(o.weight),
     'RECEIVER CITY': city,
     'RECEIVER PINCODE': Number(o.pincode),
@@ -185,11 +197,9 @@ function cell(ref: string, v: Cell | boolean, s: number): string {
 }
 
 /** The Excel file. day = 'YYYY-MM-DD' (the day it is made, India time). */
-export async function buildPostExcel(orders: PostOrder[], day: string): Promise<{ file: Buffer; name: string; noWeight: number }> {
+export async function buildPostExcel(orders: PostOrder[], day: string): Promise<{ file: Buffer; name: string }> {
   const date = day.split('-').reverse().join('.'); // 21.12.2026
-  // Client, 29 Dec 2026: all COD parcels first, the PREPAID ones below them (no price), one running serial number.
-  const sorted = [...orders.filter((o) => o.payment_type === 'COD'), ...orders.filter((o) => o.payment_type !== 'COD')];
-  const rows = sorted.map((o, i) => postRow(o, i + 1));
+  const rows = codFirst(orders).map((o, i) => postRow(o, i + 1));
   const one = (r: number, ht: number, v: string, s: number) => `<row r="${r}" ht="${ht}" customHeight="1">${cell(`A${r}`, v, s)}</row>`;
   const last = colName(COLS.length - 1); // AT
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -226,5 +236,5 @@ ${rows.map((r, ri) => `<row r="${ri + 8}" ht="18" customHeight="1">${r.map((v, i
   zip.file('xl/worksheets/sheet1.xml', sheet);
   zip.file('xl/styles.xml', STYLES);
   const file = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { file, name: `SP COD ${date}.xlsx`, noWeight: rows.filter((r) => r[2] === null).length };
+  return { file, name: `SP COD ${date}.xlsx` };
 }

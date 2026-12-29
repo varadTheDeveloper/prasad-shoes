@@ -491,7 +491,7 @@ r.delete(
     const o = await getOrder(id);
     if (!o || o.deleted_at || !canView(req.user, o)) throw notFound('Order not found');
     await tx(async (c) => {
-      await c.query(`UPDATE orders SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, req.user.id]);
+      await c.query(`UPDATE orders SET deleted_at = now(), deleted_by = $2, barcode = NULL WHERE id = $1`, [id, req.user.id]);
       await audit(c, req.user.id, 'ORDER_DELETE', 'orders', id);
     });
     res.status(204).end();

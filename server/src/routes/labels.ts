@@ -8,7 +8,6 @@ import { audit } from '../services/audit';
 import { buildLabelsDocx } from '../services/docx';
 import { buildLabelsHtml } from '../services/printHtml';
 import { mailReady, sendToOwner } from '../services/mailer';
-import { buildPostExcel, type PostOrder } from '../services/postExcel';
 import { pagesFor, type LabelOrder, type LabelShop } from '../../../shared/label';
 
 const r = Router();
@@ -237,36 +236,6 @@ r.post(
       await c.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]).catch(() => {});
       c.release();
     }
-  }),
-);
-
-// ------------------------------------------------------------------ POST /api/labels/post-excel (owner only)
-// "Post Office Excel": the India Post booking sheet for the ticked orders: COD first, PREPAID below, each in the order
-// picked (the same order as the Word labels). The barcode column is left empty. Orders are NOT marked printed.
-r.post(
-  '/post-excel',
-  requireAdmin,
-  h(async (req, res) => {
-    const { orderIds } = body.parse(req.body);
-    const ids = [...new Set(orderIds)];
-    const { rows } = await q(
-      `SELECT id, ship_name, address, landmark, district, state, pincode, mobile1, payment_type, amount, weight
-         FROM orders WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
-      [ids],
-    );
-    const byId = new Map(rows.map((o) => [o.id, o]));
-    const missing = ids.filter((id) => !byId.has(id)).length;
-    // A parcel left out here would travel without booking details, so never skip one silently.
-    if (missing) throw new HttpError(400, 'VALIDATION', `${missing} of the selected orders no longer exist. Refresh the list and try again.`);
-    const orders = ids.map((id) => byId.get(id)) as PostOrder[];
-    const { file, name, noWeight } = await buildPostExcel(orders, istDate());
-    await tx((c) => audit(c, req.user.id, 'POST_EXCEL', 'orders', null, null, { orders: orders.length, file: name }));
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
-    res.setHeader('X-File-Name', name);
-    res.setHeader('X-No-Weight', String(noWeight));
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(file);
   }),
 );
 

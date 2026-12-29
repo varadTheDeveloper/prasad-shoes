@@ -318,22 +318,42 @@ test('Excel export (.xlsx): owner gets every matching order with all details, st
   assert.equal((await call('GET', `/orders/export?from=${day}&to=${day}`, undefined, staff)).status, 403);
 });
 
-test('Post Office Excel: owner only, COD first then PREPAID whatever was picked first, not marked printed', { skip }, async () => {
+test('Post Office screen: owner only, COD first, barcodes and weights saved once each, then in the Excel', { skip }, async () => {
   const mk = async (x: Record<string, unknown>) => (await call('POST', '/orders', { ...order(x), client_request_id: randomUUID() }, owner)).data;
+  const code = () => `EY${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}IN`;
   const a = await mk({ ship_name: 'Post First', payment_type: 'COD', amount: 1799, weight: '800 g' });
   const b = await mk({ ship_name: 'Post Second' });
-  const r = await call('POST', '/labels/post-excel', { orderIds: [b.id, a.id] }, owner);
+  const ids = [b.id, a.id];
+  for (const [m, p, body] of [['POST', 'list', { orderIds: ids }], ['PUT', 'item', { id: a.id, barcode: null, grams: null }], ['POST', 'excel', { orderIds: ids }]] as const) {
+    assert.equal((await call(m, `/post/${p}`, body, staff)).status, 403, p);
+    assert.equal((await call(m, `/post/${p}`, body)).status, 401, p);
+  }
+  const l = (await call('POST', '/post/list', { orderIds: ids }, owner)).data;
+  assert.deepEqual(l.items.map((i: any) => [i.id, i.payment_type, i.amount, i.barcode, i.grams]), [[a.id, 'COD', 1799, null, 800], [b.id, 'PREPAID', null, null, null]]);
+  const c1 = code();
+  const put = (id: number, barcode: string | null, grams: number | null) => call('PUT', '/post/item', { id, barcode, grams }, owner);
+  assert.deepEqual((await put(a.id, c1.slice(2, 11), 800)).data, { barcode: c1, grams: 800 }); // only the 9 digits
+  const dup = await put(b.id, c1.toLowerCase(), 990);
+  assert.equal(dup.status, 409);
+  assert.match(dup.data.error.message, /Already used for Post First/);
+  assert.equal((await put(b.id, 'EY12', 990)).status, 400);
+  assert.equal((await put(b.id, null, 5)).status, 400);
+  const c2 = code();
+  assert.equal((await put(b.id, c2, 990)).status, 200);
+  assert.equal((await call('GET', `/orders/${b.id}`, undefined, owner)).data.weight, '990 g'); // also on the label
+  assert.equal((await call('GET', `/orders/${a.id}`, undefined, owner)).data.weight, '800 g');
+  const r = await call('POST', '/post/excel', { orderIds: ids }, owner);
   assert.equal(r.status, 200);
   assert.match(r.headers.get('x-file-name')!, /^SP COD \d\d\.\d\d\.\d{4}\.xlsx$/);
-  assert.equal(r.headers.get('x-no-weight'), '1');
   const JSZip = (await import('jszip')).default;
   const x = await (await JSZip.loadAsync(Buffer.from(r.data))).file('xl/worksheets/sheet1.xml')!.async('string');
-  assert.ok(x.indexOf('Post First') > 0 && x.indexOf('Post First') < x.indexOf('Post Second'));
+  assert.ok(x.indexOf(c1) > 0 && x.indexOf(c1) < x.indexOf('Post First') && x.indexOf('Post First') < x.indexOf(c2));
   assert.equal((await call('GET', `/orders/${a.id}`, undefined, owner)).data.is_printed, false);
-  assert.equal((await call('POST', '/labels/post-excel', { orderIds: [a.id] }, staff)).status, 403);
-  assert.equal((await call('POST', '/labels/post-excel', { orderIds: [a.id] })).status, 401);
-  assert.equal((await call('POST', '/labels/post-excel', { orderIds: [a.id, 99999999] }, owner)).status, 400);
-  assert.equal((await call('POST', '/labels/post-excel', { orderIds: [] }, owner)).status, 400);
+  assert.equal((await call('POST', '/post/excel', { orderIds: [a.id, 99999999] }, owner)).status, 400);
+  assert.equal((await call('POST', '/post/excel', { orderIds: [] }, owner)).status, 400);
+  // a deleted order gives its barcode free
+  assert.equal((await call('DELETE', `/orders/${b.id}`, undefined, owner)).status, 204);
+  assert.equal((await put(a.id, c2, 800)).status, 200);
 });
 
 test('stats for home screens', { skip }, async () => {

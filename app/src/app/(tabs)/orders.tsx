@@ -15,7 +15,7 @@ import { ExcelSheet } from '@/components/ExcelSheet';
 import { PostExcelSheet } from '@/components/PostExcelSheet';
 import { DiscardSheet, TypeChooser } from '@/components/TypeChooser';
 import { payText, shiftISO, shortDateTime, todayISO } from '@/lib/format';
-import { setSelection } from '@/lib/selection';
+import { setPostSelection, setSelection } from '@/lib/selection';
 import { pagesFor } from '@shared/label';
 import { C, R, TYPE_COLOR } from '@/lib/theme';
 import type { Order, PaymentType } from '@shared/types';
@@ -89,7 +89,7 @@ export default function Orders() {
   // Owner only: "Send to Owner" emails the same Word file to the owner's address (set on the server).
   const qc = useQueryClient();
   const [sending, setSending] = useState(false);
-  const [sendMsg, setSendMsg] = useState<{ kind: 'ok' | 'danger'; text: string; keep?: boolean } | null>(null); // keep: shown while orders are still ticked
+  const [sendMsg, setSendMsg] = useState<{ kind: 'ok' | 'danger'; text: string } | null>(null);
   // One id per send: a double tap / retry after a lost answer never emails twice. New id when the selection changes.
   const sendId = useRef(Crypto.randomUUID());
   useEffect(() => {
@@ -326,8 +326,7 @@ export default function Orders() {
     }
   }
 
-  // Owner only: "Post Office Excel" – the India Post booking sheet for the ticked orders (same order as the Word
-  // labels). The ticks stay, so Word / Print can follow. Barcodes are typed in the Excel afterwards.
+  // Owner only: "Post Office Excel" – opens the barcode / weight screen (app/post-office.tsx) for the ticked orders.
   // His sheet has both types together: when the other type has orders for the same dates, a box asks to add them.
   const [posting, setPosting] = useState(false);
   const [postOthers, setPostOthers] = useState<number[] | null>(null);
@@ -352,25 +351,10 @@ export default function Orders() {
     if (others.length) setPostOthers(others);
     else postExcel([]);
   }
-  async function postExcel(others: number[]) {
+  function postExcel(others: number[]) {
     setPostOthers(null);
-    setPosting(true);
-    try {
-      const ids = [...[...selected].sort((a, b) => b - a), ...others]; // ticked first, then the other type (newest first)
-      const f = await apiFile('POST', '/labels/post-excel', { orderIds: ids });
-      await saveFile(f.name, f.bytes);
-      setSendMsg({
-        kind: 'ok',
-        keep: true,
-        text:
-          t('Downloaded {name} – {n} parcels. Now type the barcode numbers in it.', { name: f.name, n: ids.length }) +
-          (f.noWeight ? ' ' + t('Weight is empty for {n}: type those too.', { n: f.noWeight }) : ''),
-      });
-    } catch (e) {
-      setSendMsg({ kind: 'danger', text: t((e as Error).message) });
-    } finally {
-      setPosting(false);
-    }
+    setPostSelection([...[...selected].sort((a, b) => b - a), ...others]);
+    router.push('/post-office'); // the ticks stay, so Word / Print can follow
   }
 
   async function sendToOwner() {
@@ -398,7 +382,7 @@ export default function Orders() {
   const postButton = (
     <Button
       kind="secondary"
-      title={posting ? t('Preparing…') : t('⬇ Post Office Excel')}
+      title={posting ? t('Preparing…') : t('📮 Post Office Excel')}
       onPress={askPostExcel}
       loading={posting}
       disabled={posting || sending || printing}
@@ -623,7 +607,7 @@ export default function Orders() {
         refreshing={list.isRefetching}
       />
       )}
-      {sendMsg && !table && (selected.size === 0 || sendMsg.kind === 'danger' || sendMsg.keep) ? (
+      {sendMsg && !table && (selected.size === 0 || sendMsg.kind === 'danger') ? (
         <View style={[st.footer, { paddingBottom: selected.size > 0 && canPrint ? 0 : 12 }]}>
           <View style={{ width: '100%', maxWidth: wide ? 1100 : 720, alignSelf: 'center' }}>
             <Pressable onPress={() => setSendMsg(null)}>

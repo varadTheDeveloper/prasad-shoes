@@ -145,14 +145,20 @@ Server-only changes do not need a new APK.
   One send at a time per user (advisory lock), same request id = no second email (also Resend Idempotency-Key),
   10 per hour (audit_logs `LABEL_EMAIL`). Never log customer details.
   Tests: `test/email.test.ts` with a fake Resend server (`RESEND_TEST_PORT`; API runs with `RESEND_API_URL=http://127.0.0.1:<port>`).
-- **Post Office Excel** (client's video + his 9 files, 29 Dec 2026; Orders footer, ADMIN only): `POST /api/labels/post-excel {orderIds}` →
-  `services/postExcel.ts` = India Post's booking sheet exactly like his own "SP COD 21.12.2026.xlsx": sheet `ArticleDetails`, headings
-  in rows 2-6, the 46 column names in row 7 (don't rename, "LENGTH " really ends with a space), parcels from row 8. Does not mark printed.
-  **Barcode is left empty** – he sticks and types them (his numbers don't run in order, never guess them). Weight = grams from the order's
-  weight (`weightGrams`), empty when unclear. Box 33 × 21 × 6 always (he changes the rare big one himself). Address = two short lines
-  (≤ 50 letters, `addressLines`; client: "keep that simple or shorten"), line 2 = city when short. State in the pincode's spelling.
-  Fixed texts in `POST_FIXED`. His file has PREPAID + COD together, COD first, then PREPAID below without a price (client), so the app asks "Add the PREPAID orders too?" (`PostExcelSheet.tsx`,
-  same dates + printed filter).
+- **Post Office Excel** (client's video + his 9 files, 29 Dec 2026; Orders footer → screen `app/post-office.tsx`, ADMIN only; `routes/post.ts`):
+  each ticked parcel has a Barcode and a Grams box, saved with the order when he leaves the box (`PUT /api/post/item`; `orders.barcode`,
+  migration 009, unique, freed when the order is deleted). A USB scanner types + Enter → next empty box. `shared/barcode.ts`: only the
+  9 digits are enough ("585201264" → EY585201264IN); don't check the last digit (his real numbers fail the check-digit rule), never guess
+  numbers (they don't run in order). Grams saved here change `orders.weight` ("990 g"), so they print on the label too.
+  Then **Download Excel** (`/api/post/excel`), **Email to owner**, **Send to Post Office** (`/api/post/email {orderIds, to: owner|post,
+  client_request_id}`; addresses only from server/.env: OWNER_EMAIL, `POST_OFFICE_EMAIL`; the post office only gets a complete sheet;
+  replies go to the owner; asks first, warns when parcels were already sent; same safety as Send to Owner, audit `POST_OFFICE_EMAIL` /
+  `POST_OWNER_EMAIL` with order ids only). Nothing here marks orders printed.
+  `services/postExcel.ts` = India Post's booking sheet like his own "SP COD 21.12.2026.xlsx": sheet `ArticleDetails`, headings in rows 2-6,
+  the 46 column names in row 7 (don't rename, "LENGTH " really ends with a space), parcels from row 8. COD first, PREPAID below without a
+  price (client). Box 33 × 21 × 6 always (he changes the rare big one in the Excel). Address = two short lines (≤ 50 letters,
+  `addressLines`), line 2 = city when short. State in the pincode's spelling. Fixed texts in `POST_FIXED`.
+  PREPAID and COD are separate lists, so the button asks "Add the PREPAID orders too?" (`PostExcelSheet.tsx`, same dates + printed filter).
 - **Sessions + Forgot password** (16 Nov 2026, migration 006): every token carries `users.token_version` (`tv`) and its own id (`jti`).
   Password change (answers a fresh token for this device), owner's staff reset, email reset and `npm run seed` raise token_version →
   all older logins end. `POST /api/auth/logout` ends only that device (`revoked_tokens`). Owner only: `POST /api/auth/forgot {mobile}`

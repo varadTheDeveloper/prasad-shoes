@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
+import { cleanBarcode, cleanGrams } from '../../shared/barcode';
 import { addressLines, buildPostExcel, postRow, weightGrams, type PostOrder } from '../src/services/postExcel';
 
 const base: PostOrder = {
@@ -13,6 +14,13 @@ test('weight in grams; empty when it is not clear', () => {
   const ok: [string, number][] = [['800 g', 800], ['800', 800], ['990gm', 990], ['1.2 kg', 1200], ['1kg 200g', 1200], ['1 KG', 1000], ['1,200 grams', 1200], ['८०० g', 800]];
   for (const [s, g] of ok) assert.equal(weightGrams(s), g, s);
   for (const s of ['', null, '1.2', '2 boxes', 'heavy', '99999999']) assert.equal(weightGrams(s), null, String(s));
+});
+
+test('barcode: spaces, small letters or only the 9 digits are fine; anything else is refused', () => {
+  for (const s of ['EY585201264IN', 'ey 585201264 in', ' 585201264 ', 'EY-585201264-IN']) assert.equal(cleanBarcode(s), 'EY585201264IN', s);
+  assert.equal(cleanBarcode('EM395240214IN'), 'EM395240214IN');
+  for (const s of ['', '58520126', '5852012645', 'EY585201264', 'EY585201264US', 'hello']) assert.equal(cleanBarcode(s), null, s);
+  assert.deepEqual(['800', ' 1200 ', '19', '35001', '1.2', '800g', ''].map(cleanGrams), [800, 1200, null, null, null, null, null]);
 });
 
 test('address: two short lines, cut between words, never empty', () => {
@@ -36,9 +44,8 @@ test('one row: 46 cells, COD amount as a number, barcode empty, fixed box and se
 });
 
 test('the file: same sheet name, headings in rows 2-6, column names in row 7, parcels from row 8', async () => {
-  const { file, name, noWeight } = await buildPostExcel([base, { ...base, ship_name: 'A & B <Shop>', weight: null }], '2026-12-21');
+  const { file, name } = await buildPostExcel([base, { ...base, ship_name: 'A & B <Shop>', weight: null }], '2026-12-21');
   assert.equal(name, 'SP COD 21.12.2026.xlsx');
-  assert.equal(noWeight, 1);
   const zip = await JSZip.loadAsync(file);
   const x = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
   assert.match(await zip.file('xl/workbook.xml')!.async('string'), /name="ArticleDetails"/);

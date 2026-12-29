@@ -4,3 +4,10 @@ export const setSelection = (ids: number[]) => {
   selected = [...ids];
 };
 export const getSelection = () => selected;
+
+// The same for the Post Office Excel screen (PREPAID + COD together).
+let forPost: number[] = [];
+export const setPostSelection = (ids: number[]) => {
+  forPost = [...ids];
+};
+export const getPostSelection = () => forPost;

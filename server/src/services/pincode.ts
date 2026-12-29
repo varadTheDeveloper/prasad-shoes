@@ -47,6 +47,7 @@ interface PinRow {
   districts: string[]; // upper case, as in the list
   states: string[];
   offices: string[]; // normalised post office names
+  names: string; // the same names as India Post writes them, "Bogadi|Mallahalli"
 }
 
 // ------------------------------------------------------------------ text helpers
@@ -270,6 +271,7 @@ function load(): Index {
       districts: d ? d.split('|') : [],
       states: s ? s.split('|') : [],
       offices: o ? o.split('|').map(words).filter((x) => x.replace(/\s/g, '').length >= 4) : [],
+      names: o ?? '',
     };
     pins.set(pin, row);
     for (const st of row.states) allStates.add(st);
@@ -418,4 +420,40 @@ export function checkPincode(input: PinCheckInput): PinCheck {
     if (!st || !row.states.includes(st)) out.mismatch.state = { typed: sTyped, pincode: out.state };
   }
   return out;
+}
+
+// ------------------------------------------------------------------ area + city of a pincode (Post Office Excel)
+// Post offices named after a building or a street, not after an area where people live.
+const NOT_AN_AREA =
+  /\b(?:road|marg|street|court|high ?court|college|university|vidyapeeth|school|institute|society|hospital|medical|collectorate|secretariat|mantralaya|exam|board|airport|factory|mills?|railway|station|r\.? ?s|mail|sorting|bhava?n|sabha|office|centre|jetty|building|estate|complex|project|campus|exchange|d\.? ?c|t\.? ?s|m\.? ?p\.? ?t)\b/i;
+
+/** The area and the city that belong to a pincode. Area = the pincode's post office that the customer named in the
+ *  address, else its main place ("Miraj", not "Miraj Station Road"; the main office is last in India Post's list).
+ *  null when the pincode is not in the list. */
+export function pincodePlace(pincode: string, address: string): { area: string; city: string } | null {
+  const row = load().pins.get((pincode ?? '').replace(/\s/g, ''));
+  if (!row?.districts.length) return null;
+  const city = labelDistrict(row.districts[0], row.states[0]).replace(/ (?:Suburban|Urban)$/, '');
+  const all = row.names
+    .split('|')
+    .map((n) => titleCase(n.replace(/\b[SBHP]\.?O\b\.?/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s.,-]+|[\s,-]+$/g, '')))
+    .filter((n) => n.length <= 50 && words(n).replace(/\s/g, '').length >= 3 && !/\d/.test(n));
+  const areas = all.filter((n) => !NOT_AN_AREA.test(n));
+  const joined = (s: string) => words(s).replace(/\s/g, '');
+
+  // 1. Named in the address ("Viman Nagar" = "vimannagar"); the longest name wins, the city alone does not count.
+  const w = words(address).split(' ');
+  const said = new Set<string>();
+  for (let i = 0; i < w.length; i++) for (let n = 1; n <= 5 && i + n <= w.length; n++) said.add(w.slice(i, i + n).join(''));
+  const named = areas.filter((n) => joined(n).length >= 4 && joined(n) !== joined(city) && said.has(joined(n)));
+  if (named.length) return { area: named.reduce((a, b) => (joined(b).length > joined(a).length ? b : a)), city };
+
+  // Not a place on its own when nobody named it: "N.I.A.", "S A C", "A.R. Shala".
+  const places = areas.filter((n) => !/^(?:\p{L}(?:\.\s*|\s+|$)){2,}/u.test(n));
+
+  // 2. The place the other post offices are named after ("Miraj" in "Brahmanpuri Miraj"), else the city itself, else the last.
+  const uses = (n: string) => all.filter((x) => x !== n && hasWords(words(x), words(n))).length;
+  let hub = '';
+  for (const n of places) if (uses(n) > 0 && (!hub || uses(n) >= uses(hub))) hub = n;
+  return { area: hub || places.find((n) => joined(n) === joined(city)) || places.at(-1) || city, city };
 }

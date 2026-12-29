@@ -159,8 +159,9 @@ Server-only changes do not need a new APK.
   `POST_OWNER_EMAIL` with order ids only). Nothing here marks orders printed.
   `services/postExcel.ts` = India Post's booking sheet like his own "SP COD 21.12.2026.xlsx": sheet `ArticleDetails`, headings in rows 2-6,
   the 46 column names in row 7 (don't rename, "LENGTH " really ends with a space), parcels from row 8. COD first, then 5 empty rows
-  (`PREPAID_GAP`, client: "at least 4-5"), then PREPAID without a price; serial numbers run on. Box 33 × 21 × 6 always (he changes the rare big one in the Excel). Address = two short lines (≤ 50 letters,
-  `addressLines`), line 2 = city when short. State in the pincode's spelling. Fixed texts in `POST_FIXED`.
+  (`PREPAID_GAP`, client: "at least 4-5"), then PREPAID without a price; serial numbers run on. Box 33 × 21 × 6 always (he changes the rare big one in the Excel). Address (client, 29 Dec 2026): line 1 = the pincode's
+  area (the post office named in the customer's address, else the pincode's main place), line 2 = the pincode's city
+  (`pincodePlace`); the customer's own address is only on the label. Pincode not in the list → address in two short lines. State in the pincode's spelling. Fixed texts in `POST_FIXED`.
 - **Sessions + Forgot password** (16 Nov 2026, migration 006): every token carries `users.token_version` (`tv`) and its own id (`jti`).
   Password change (answers a fresh token for this device), owner's staff reset, email reset and `npm run seed` raise token_version →
   all older logins end. `POST /api/auth/logout` ends only that device (`revoked_tokens`). Owner only: `POST /api/auth/forgot {mobile}`

@@ -1,6 +1,8 @@
 // Run: npm test. The India Post booking sheet ("Post Office Excel").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import JSZip from 'jszip';
 import { cleanBarcode, cleanGrams } from '../../shared/barcode';
 import { addressLines, buildPostExcel, postRow, weightGrams, type PostOrder } from '../src/services/postExcel';
@@ -23,13 +25,39 @@ test('barcode: spaces, small letters or only the 9 digits are fine; anything els
   assert.deepEqual(['800', ' 1200 ', '19', '35001', '1.2', '800g', ''].map(cleanGrams), [800, 1200, null, null, null, null, null]);
 });
 
-test('address: two short lines, cut between words, never empty', () => {
-  assert.deepEqual(addressLines({ address: 'Bogadi', landmark: null }, 'Mysuru'), ['Bogadi', 'Mysuru']);
-  assert.deepEqual(addressLines({ address: 'Flat 4, Shivaji Road', landmark: 'near school 🏥' }, 'Pune'), ['Flat 4, Shivaji Road, near school', 'Pune']);
-  const [a, b] = addressLines({ address: 'Gate No. 38/2, House No. 289/200, Sayyad Park,\nDeregaon, VTC: Malegaon, Post Office: Malegaon', landmark: 'behind the old bus stand and the big mosque' }, 'Nashik');
+test('client 29 Dec 2026: address line 1 = the pincode\'s area, line 2 = its city', () => {
+  const lines = (pincode: string, address: string, landmark: string | null = null) => addressLines({ pincode, address, landmark }, 'x');
+  // the area the customer named
+  assert.deepEqual(lines('584170', 'Type 7 h no 217 RTPS COLONY SHAKTINAGAR TQ RAICHUR'), ['Shaktinagar', 'Raichur']);
+  assert.deepEqual(lines('411014', 'Flat 4, vimannagar, Pune'), ['Viman Nagar', 'Pune']);
+  assert.deepEqual(lines('226201', 'House no.60 Basera colony', 'BNCET college bakshi ka talab Lucknow'), ['Bakshi Ka Talab', 'Lucknow']);
+  // none named (or written in Marathi): the pincode's main place
+  assert.deepEqual(lines('570026', 'House 12'), ['Bogadi', 'Mysuru']);
+  assert.deepEqual(lines('416410', 'घर नं. ५'), ['Miraj', 'Sangli']);
+  assert.deepEqual(lines('423203', 'Gate No. 38/2, Sayyad Park'), ['Malegaon', 'Nashik']);
+  assert.deepEqual(lines('411061', 'x'), ['Pimple Gurav', 'Pune']);
+  assert.deepEqual(lines('413512', 'Main road, Latur'), ['Latur', 'Latur']);
+  assert.deepEqual(lines('400067', 'x'), ['Kandivali West', 'Mumbai']);
+  assert.deepEqual(lines('411045', 'x'), ['Baner', 'Pune']); // not "N.I.A."
+});
+
+test('pincode not in the list: the address in two short lines, cut between words, never empty', () => {
+  const pincode = '199999';
+  assert.deepEqual(addressLines({ pincode, address: 'Bogadi', landmark: null }, 'Mysuru'), ['Bogadi', 'Mysuru']);
+  assert.deepEqual(addressLines({ pincode, address: 'Flat 4, Shivaji Road', landmark: 'near school 🏥' }, 'Pune'), ['Flat 4, Shivaji Road, near school', 'Pune']);
+  const [a, b] = addressLines({ pincode, address: 'Gate No. 38/2, House No. 289/200, Sayyad Park,\nDeregaon, VTC: Malegaon, Post Office: Malegaon', landmark: 'behind the old bus stand and the big mosque' }, 'Nashik');
   assert.equal(a, 'Gate No. 38/2, House No. 289/200, Sayyad Park');
   assert.equal(b, 'Deregaon, VTC: Malegaon, Post Office: Malegaon');
-  for (const l of addressLines({ address: 'x'.repeat(300), landmark: null }, 'Pune')) assert.ok(l.length <= 50 && l);
+  for (const l of addressLines({ pincode, address: 'x'.repeat(300), landmark: null }, 'Pune')) assert.ok(l.length <= 50 && l);
+});
+
+test('every pincode in the list gives a filled area and city, 50 letters at most', () => {
+  const { pins } = JSON.parse(readFileSync(path.join(__dirname, '..', 'data', 'pincodes.json'), 'utf8')) as { pins: Record<string, [string]> };
+  for (const [pincode, [d]] of Object.entries(pins)) {
+    if (!d) continue;
+    const l = addressLines({ pincode, address: 'x', landmark: null }, '');
+    assert.ok(l.every((s) => s.trim() && s.length <= 50), `${pincode} ${l}`);
+  }
 });
 
 test('one row: 46 cells, COD amount as a number, barcode empty, fixed box and sender, state spelled right', () => {

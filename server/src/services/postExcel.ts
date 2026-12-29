@@ -5,7 +5,7 @@
 import JSZip from 'jszip';
 import { COD_FIXED } from '../../../shared/cod';
 import { toAsciiDigits } from '../../../shared/parser';
-import { checkPincode } from './pincode';
+import { checkPincode, pincodePlace } from './pincode';
 import { colName, xmlEscape, type Cell } from './xlsx';
 
 /** Always the same in every file (client's video, Dec 2026). */
@@ -111,9 +111,11 @@ function takeLine(text: string): [string, string] {
   return [text.slice(0, at).trim(), text.slice(at).replace(/^[\s,]+/, '')];
 }
 
-/** Address + landmark in two short lines (the client keeps them short). Line 2 is never empty: India Post wants
- *  both, so a short address gets the city there, as in his own files. */
-export function addressLines(o: Pick<PostOrder, 'address' | 'landmark'>, city: string): [string, string] {
+/** Client, 29 Dec 2026: line 1 = the pincode's area, line 2 = the pincode's city, not the customer's address (that is
+ *  on the label). Only when the pincode is not in India Post's list: address + landmark in two short lines, never empty. */
+export function addressLines(o: Pick<PostOrder, 'address' | 'landmark' | 'pincode'>, city: string): [string, string] {
+  const place = pincodePlace(o.pincode, [o.address, o.landmark].filter(Boolean).join(' '));
+  if (place) return [place.area, place.city];
   const clean = (s: string | null) =>
     (s ?? '')
       .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ') // 🏥 and other emoji

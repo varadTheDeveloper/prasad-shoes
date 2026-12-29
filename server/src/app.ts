@@ -26,7 +26,7 @@ export function createApp() {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-File-Name, X-Batch-Id, X-Page-Count');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-File-Name, X-Batch-Id, X-Page-Count, X-No-Weight');
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
     next();

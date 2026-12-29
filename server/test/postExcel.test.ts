@@ -1,0 +1,51 @@
+// Run: npm test. The India Post booking sheet ("Post Office Excel").
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import { addressLines, buildPostExcel, postRow, weightGrams, type PostOrder } from '../src/services/postExcel';
+
+const base: PostOrder = {
+  ship_name: 'Veeresh', address: 'Type 7 h no 217 RTPS COLONY SHAKTINAGAR TQ RAICHUR', landmark: null, district: 'Raichur', state: 'karnatka',
+  pincode: '584170', mobile1: '8867626576', payment_type: 'COD', amount: '1799.00', weight: '800 g',
+};
+
+test('weight in grams; empty when it is not clear', () => {
+  const ok: [string, number][] = [['800 g', 800], ['800', 800], ['990gm', 990], ['1.2 kg', 1200], ['1kg 200g', 1200], ['1 KG', 1000], ['1,200 grams', 1200], ['८०० g', 800]];
+  for (const [s, g] of ok) assert.equal(weightGrams(s), g, s);
+  for (const s of ['', null, '1.2', '2 boxes', 'heavy', '99999999']) assert.equal(weightGrams(s), null, String(s));
+});
+
+test('address: two short lines, cut between words, never empty', () => {
+  assert.deepEqual(addressLines({ address: 'Bogadi', landmark: null }, 'Mysuru'), ['Bogadi', 'Mysuru']);
+  assert.deepEqual(addressLines({ address: 'Flat 4, Shivaji Road', landmark: 'near school 🏥' }, 'Pune'), ['Flat 4, Shivaji Road, near school', 'Pune']);
+  const [a, b] = addressLines({ address: 'Gate No. 38/2, House No. 289/200, Sayyad Park,\nDeregaon, VTC: Malegaon, Post Office: Malegaon', landmark: 'behind the old bus stand and the big mosque' }, 'Nashik');
+  assert.equal(a, 'Gate No. 38/2, House No. 289/200, Sayyad Park');
+  assert.equal(b, 'Deregaon, VTC: Malegaon, Post Office: Malegaon');
+  for (const l of addressLines({ address: 'x'.repeat(300), landmark: null }, 'Pune')) assert.ok(l.length <= 50 && l);
+});
+
+test('one row: 46 cells, COD amount as a number, barcode empty, fixed box and sender, state spelled right', () => {
+  const r = postRow(base, 1);
+  assert.equal(r.length, 46);
+  assert.deepEqual(r.slice(0, 6), [1, null, 800, 'Raichur', 584170, 'Veeresh']);
+  assert.deepEqual([r[9], r[10], r[11], r[14], r[15]], [false, 7020861805, 8867626576, 'COD', 1799]);
+  assert.deepEqual([r[19], r[20], r[21], r[26], r[28], r[29], r[30]], [33, 21, 6, 'Prasad Shoes', 'PUNE', 'MAHARASHTRA', 411002]);
+  assert.deepEqual([r[36], r[41], r[43], r[44]], ['Karnataka', false, 'PUNE', 'MAHARASHTRA']);
+  const p = postRow({ ...base, payment_type: 'PREPAID', district: null, state: null, weight: null }, 2);
+  assert.deepEqual([p[2], p[3], p[14], p[15], p[36]], [null, 'Raichur', null, null, 'Karnataka']);
+});
+
+test('the file: same sheet name, headings in rows 2-6, column names in row 7, parcels from row 8', async () => {
+  const { file, name, noWeight } = await buildPostExcel([base, { ...base, ship_name: 'A & B <Shop>', weight: null }], '2026-12-21');
+  assert.equal(name, 'SP COD 21.12.2026.xlsx');
+  assert.equal(noWeight, 1);
+  const zip = await JSZip.loadAsync(file);
+  const x = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+  assert.match(await zip.file('xl/workbook.xml')!.async('string'), /name="ArticleDetails"/);
+  assert.ok(x.includes('Date : 21.12.2026') && x.includes('Customer ID : 1634841966 , Contract ID - 41282773'));
+  assert.match(x, /<c r="B7"[^>]*><is><t[^>]*>BARCODE NO</);
+  assert.match(x, /<c r="AT7"[^>]*><is><t[^>]*>SENDER ADD LINE 3</);
+  assert.match(x, /<c r="B8" s="6"\/>/); // barcode: empty, with its border
+  assert.match(x, /<c r="J8" s="6" t="b"><v>0<\/v>/); // FALSE
+  assert.ok(x.includes('A &amp; B &lt;Shop&gt;') && !x.includes('r="10"'));
+});

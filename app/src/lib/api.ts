@@ -88,5 +88,5 @@ export async function apiFile(method: 'GET' | 'POST', path: string, body?: unkno
   const disp = res.headers.get('content-disposition') ?? '';
   const name = res.headers.get('x-file-name') ?? disp.match(/filename="?([^";]+)"?/)?.[1] ?? 'labels.docx';
   const bytes = new Uint8Array(await res.arrayBuffer());
-  return { name, bytes, pages: Number(res.headers.get('x-page-count') ?? 0) };
+  return { name, bytes, pages: Number(res.headers.get('x-page-count') ?? 0), noWeight: Number(res.headers.get('x-no-weight') ?? 0) };
 }

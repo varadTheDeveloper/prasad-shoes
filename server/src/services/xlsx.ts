@@ -11,13 +11,13 @@ export interface Column {
   wrap?: boolean; // long text (address) wraps inside the cell
 }
 
-const esc = (s: string) =>
+export const xmlEscape = (s: string) =>
   s
     // characters Excel refuses inside XML (control characters from pasted WhatsApp text)
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
     .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-const colName = (i: number) => {
+export const colName = (i: number) => {
   let s = '';
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
@@ -46,7 +46,7 @@ function cell(ref: string, v: Cell, style: number): string {
   if (v === null || v === undefined || v === '') return '';
   if (typeof v === 'number') return `<c r="${ref}" s="${Number.isInteger(v) ? 3 : 4}"><v>${v}</v></c>`;
   // inline text: mobile numbers / pincodes stay exactly as typed (no 9E+09)
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`;
 }
 
 /** One sheet: bold header row that stays on top (frozen), filter buttons, set column widths. */
@@ -68,7 +68,7 @@ export async function buildXlsx(sheetName: string, cols: Column[], rows: Cell[][
 <pageSetup paperSize="9" orientation="landscape"/>
 <ignoredErrors><ignoredError sqref="A1:${last}${rows.length + 1}" numberStoredAsText="1"/></ignoredErrors>
 </worksheet>`;
-  const name = esc(sheetName.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+  const name = xmlEscape(sheetName.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
   const zip = new JSZip();
   zip.file(
     '[Content_Types].xml',

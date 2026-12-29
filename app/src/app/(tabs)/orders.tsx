@@ -12,6 +12,7 @@ import { useIsAdmin, usePermission } from '@/lib/auth';
 import { Banner, Button, Checkbox, Chip, Header, Input, Loading, Muted, useWide } from '@/components/ui';
 import { DateField } from '@/components/DateField';
 import { ExcelSheet } from '@/components/ExcelSheet';
+import { PostExcelSheet } from '@/components/PostExcelSheet';
 import { DiscardSheet, TypeChooser } from '@/components/TypeChooser';
 import { payText, shiftISO, shortDateTime, todayISO } from '@/lib/format';
 import { setSelection } from '@/lib/selection';
@@ -88,7 +89,7 @@ export default function Orders() {
   // Owner only: "Send to Owner" emails the same Word file to the owner's address (set on the server).
   const qc = useQueryClient();
   const [sending, setSending] = useState(false);
-  const [sendMsg, setSendMsg] = useState<{ kind: 'ok' | 'danger'; text: string } | null>(null);
+  const [sendMsg, setSendMsg] = useState<{ kind: 'ok' | 'danger'; text: string; keep?: boolean } | null>(null); // keep: shown while orders are still ticked
   // One id per send: a double tap / retry after a lost answer never emails twice. New id when the selection changes.
   const sendId = useRef(Crypto.randomUUID());
   useEffect(() => {
@@ -325,6 +326,53 @@ export default function Orders() {
     }
   }
 
+  // Owner only: "Post Office Excel" – the India Post booking sheet for the ticked orders (same order as the Word
+  // labels). The ticks stay, so Word / Print can follow. Barcodes are typed in the Excel afterwards.
+  // His sheet has both types together: when the other type has orders for the same dates, a box asks to add them.
+  const [posting, setPosting] = useState(false);
+  const [postOthers, setPostOthers] = useState<number[] | null>(null);
+  async function askPostExcel() {
+    if (posting || selected.size === 0) return;
+    setPosting(true);
+    setSendMsg(null);
+    let others: number[] = [];
+    try {
+      const qs = new URLSearchParams({
+        type: ordType === 'COD' ? 'PREPAID' : 'COD',
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        printed,
+      }).toString();
+      others = (await api<{ ids: number[] }>('GET', `/orders/ids?${qs}`)).ids;
+    } catch (e) {
+      setPosting(false);
+      return setSendMsg({ kind: 'danger', text: t((e as Error).message) });
+    }
+    setPosting(false);
+    if (others.length) setPostOthers(others);
+    else postExcel([]);
+  }
+  async function postExcel(others: number[]) {
+    setPostOthers(null);
+    setPosting(true);
+    try {
+      const ids = [...[...selected].sort((a, b) => b - a), ...others]; // ticked first, then the other type (newest first)
+      const f = await apiFile('POST', '/labels/post-excel', { orderIds: ids });
+      await saveFile(f.name, f.bytes);
+      setSendMsg({
+        kind: 'ok',
+        keep: true,
+        text:
+          t('Downloaded {name} – {n} parcels. Now type the barcode numbers in it.', { name: f.name, n: ids.length }) +
+          (f.noWeight ? ' ' + t('Weight is empty for {n}: type those too.', { n: f.noWeight }) : ''),
+      });
+    } catch (e) {
+      setSendMsg({ kind: 'danger', text: t((e as Error).message) });
+    } finally {
+      setPosting(false);
+    }
+  }
+
   async function sendToOwner() {
     if (sending || selected.size === 0) return;
     setSending(true);
@@ -346,6 +394,17 @@ export default function Orders() {
       setSending(false);
     }
   }
+
+  const postButton = (
+    <Button
+      kind="secondary"
+      title={posting ? t('Preparing…') : t('⬇ Post Office Excel')}
+      onPress={askPostExcel}
+      loading={posting}
+      disabled={posting || sending || printing}
+      style={{ paddingHorizontal: 16 }}
+    />
+  );
 
   const statusChips = !deleted ? (
     <View style={st.chips}>
@@ -499,6 +558,16 @@ export default function Orders() {
         onDiscard={leaveNow}
         onKeep={() => setAskClear(false)}
       />
+      <PostExcelSheet
+        visible={!!postOthers}
+        type={ordType}
+        picked={selected.size}
+        others={postOthers?.length ?? 0}
+        range={from && from === to ? dmy(from) : excelRange || t('Any date')}
+        onBoth={() => postExcel(postOthers ?? [])}
+        onOnly={() => postExcel([])}
+        onCancel={() => setPostOthers(null)}
+      />
       <Header
         // Phone + owner: List / Table share the top bar, so the short word fits ("COD orders" was cut to "COD or…").
         title={admin && !wide ? chosen : chosen === 'COD' ? t('COD orders') : t('PREPAID orders')}
@@ -554,7 +623,7 @@ export default function Orders() {
         refreshing={list.isRefetching}
       />
       )}
-      {sendMsg && !table && (selected.size === 0 || sendMsg.kind === 'danger') ? (
+      {sendMsg && !table && (selected.size === 0 || sendMsg.kind === 'danger' || sendMsg.keep) ? (
         <View style={[st.footer, { paddingBottom: selected.size > 0 && canPrint ? 0 : 12 }]}>
           <View style={{ width: '100%', maxWidth: wide ? 1100 : 720, alignSelf: 'center' }}>
             <Pressable onPress={() => setSendMsg(null)}>
@@ -577,7 +646,9 @@ export default function Orders() {
                 {t(pagesFor(selected.size) === 1 ? '{n} A4 page' : '{n} A4 pages', { n: pagesFor(selected.size) })}
               </Muted>
             </View>
+            {admin && !wide ? postButton : null}
             <View style={[st.footerButtons, admin && !wide && { justifyContent: 'space-between', gap: 8 }]}>
+              {admin && wide ? postButton : null}
               {admin ? (
                 <Button
                   kind="secondary"

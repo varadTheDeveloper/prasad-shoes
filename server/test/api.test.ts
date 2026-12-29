@@ -324,12 +324,19 @@ test('Post Office screen: owner only, COD first, barcodes and weights saved once
   const a = await mk({ ship_name: 'Post First', payment_type: 'COD', amount: 1799, weight: '800 g' });
   const b = await mk({ ship_name: 'Post Second' });
   const ids = [b.id, a.id];
-  for (const [m, p, body] of [['POST', 'list', { orderIds: ids }], ['PUT', 'item', { id: a.id, barcode: null, grams: null }], ['POST', 'excel', { orderIds: ids }]] as const) {
+  for (const [m, p, body] of [['GET', 'list', undefined], ['PUT', 'item', { id: a.id, barcode: null, grams: null }], ['POST', 'excel', { orderIds: ids }]] as const) {
     assert.equal((await call(m, `/post/${p}`, body, staff)).status, 403, p);
     assert.equal((await call(m, `/post/${p}`, body)).status, 401, p);
   }
-  const l = (await call('POST', '/post/list', { orderIds: ids }, owner)).data;
-  assert.deepEqual(l.items.map((i: any) => [i.id, i.payment_type, i.amount, i.barcode, i.grams]), [[a.id, 'COD', 1799, null, 800], [b.id, 'PREPAID', null, null, null]]);
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const l = (await call('GET', '/post/list', undefined, owner)).data; // no dates: the last day with orders
+  assert.deepEqual([l.from, l.to], [day, day]);
+  const types = l.items.map((i: any) => i.payment_type).join();
+  assert.match(types, /^(COD,?)+(PREPAID,?)+$/); // both together, COD first
+  assert.deepEqual((await call('GET', `/post/list?from=${day}&to=${day}`, undefined, owner)).data.items, l.items);
+  assert.equal((await call('GET', '/post/list?from=2001-01-01&to=2001-01-02', undefined, owner)).data.items.length, 0);
+  assert.equal((await call('GET', '/post/list?from=2026-13-45&to=x', undefined, owner)).status, 400);
+  assert.deepEqual(l.items.filter((i: any) => ids.includes(i.id)).map((i: any) => [i.id, i.payment_type, i.amount, i.barcode, i.grams]), [[a.id, 'COD', 1799, null, 800], [b.id, 'PREPAID', null, null, null]]);
   const c1 = code();
   const put = (id: number, barcode: string | null, grams: number | null) => call('PUT', '/post/item', { id, barcode, grams }, owner);
   assert.deepEqual((await put(a.id, c1.slice(2, 11), 800)).data, { barcode: c1, grams: 800 }); // only the 9 digits

@@ -3,11 +3,11 @@ import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { api, apiFile, ApiError } from '@/lib/api';
-import { getPostSelection } from '@/lib/selection';
 import { saveFile } from '@/lib/download';
 import { Banner, Button, Card, Input, Loading, Muted, Page, useWide } from '@/components/ui';
+import { DateField } from '@/components/DateField';
 import { TypeBadge } from '@/components/TypeChooser';
-import { dayTime } from '@/lib/format';
+import { dayTime, todayISO } from '@/lib/format';
 import { cleanBarcode, cleanGrams, type PostItem, type PostList } from '@shared/barcode';
 import { C, R } from '@/lib/theme';
 import { t } from '@/lib/i18n';
@@ -26,13 +26,15 @@ const toDraft = (i: PostItem): Draft => {
 };
 
 /**
- * Post Office Excel (owner; client, 29 Dec 2026): the ticked parcels, COD first. He types or scans the India Post
- * barcode and the weight of each one; every box is saved with the order when he leaves it, so he can stop and go on
- * later. Then: Download Excel, Email to owner, Send to Post Office (only when every parcel is complete).
+ * Post Office Excel (owner; client, 29 Dec 2026). Opens with every order of the last day any was saved, PREPAID and COD
+ * together (COD first), so Download Excel is one tap. Another day: the dates on top. ✕ leaves a parcel out of this
+ * sheet (the order stays). Barcode and grams are optional for Download and Email to owner; every box is saved with
+ * the order when he leaves it. Send to Post Office only when every parcel is complete.
  */
 export default function PostOffice() {
   const wide = useWide(700);
-  const [ids] = useState(getPostSelection);
+  const [dates, setDates] = useState<{ from: string; to: string } | null>(null); // null = the server picks the last day
+  const [left, setLeft] = useState<Set<number>>(new Set()); // parcels taken out with ✕
   const [list, setList] = useState<PostList | null>(null);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [loadError, setLoadError] = useState('');
@@ -50,21 +52,43 @@ export default function PostOffice() {
   // One id per finished sheet: a retry after a lost answer never emails twice. New one when something changes.
   const sendId = useRef(Crypto.randomUUID());
 
-  async function load() {
+  const asked = useRef(0); // only the answer for the newest dates counts
+  async function load(d: { from: string; to: string } | null) {
+    const n = ++asked.current;
     setLoadError('');
+    setMsg(null);
     try {
-      const l = await api<PostList>('POST', '/post/list', { orderIds: ids });
+      // What he typed for the day on the screen is saved before another day replaces it.
+      await Promise.all(Object.keys(live.current).map((id) => save(Number(id))));
+      const l = await api<PostList>('GET', `/post/list${d ? `?from=${d.from}&to=${d.to}` : ''}`);
+      if (n !== asked.current) return;
       live.current = Object.fromEntries(l.items.map((i) => [i.id, toDraft(i)]));
       setDrafts(live.current);
+      setLeft(new Set());
+      setDates({ from: l.from, to: l.to });
       setList(l);
+      sendId.current = Crypto.randomUUID();
     } catch (e) {
-      setLoadError((e as ApiError).message);
+      if (n === asked.current) setLoadError((e as ApiError).message);
     }
   }
   useEffect(() => {
-    if (ids.length) load();
+    load(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The website's date box changes with every digit typed ("0002-12-28"): wait until it is a finished date.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function pickDates(d: { from: string; to: string }) {
+    setDates(d);
+    clearTimeout(timer.current);
+    if (d.from >= '2020' && d.to >= '2020') timer.current = setTimeout(() => load(d), 500);
+  }
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function leaveOut(id: number) {
+    save(id); // a barcode typed before ✕ is not lost
+    setLeft((x) => new Set(x).add(id));
+    sendId.current = Crypto.randomUUID();
+  }
 
   /** Saves one parcel's two boxes. true = saved (or nothing to save). One save at a time per parcel. */
   const saving = useRef<Record<number, Promise<boolean>>>({});
@@ -102,13 +126,14 @@ export default function PostOffice() {
     return p;
   }
 
-  const items = list?.items ?? [];
+  const items = (list?.items ?? []).filter((i) => !left.has(i.id));
+  const ids = items.map((i) => i.id);
   const ready = (id: number) => {
     const d = drafts[id];
     return !!d && !d.error && !!cleanBarcode(d.barcode) && cleanGrams(d.grams) !== null;
   };
   const done = items.filter((i) => ready(i.id)).length;
-  const left = items.length - done;
+  const open = items.length - done;
 
   /** Enter (a USB scanner presses it by itself): to the same box of the next parcel, skipping filled ones. */
   function next(index: number, box: 'barcode' | 'grams') {
@@ -157,6 +182,8 @@ export default function PostOffice() {
   }
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/orders'));
+  // Another day picked but not loaded yet: never show (or download) the old day under the new date.
+  const stale = !!list && !!dates && (list.from !== dates.from || list.to !== dates.to);
   const cod = items.filter((i) => i.payment_type === 'COD').length;
 
   return (
@@ -164,26 +191,70 @@ export default function PostOffice() {
       <Pressable onPress={back} style={{ marginBottom: 10 }}>
         <Text style={{ color: C.action, fontSize: 15, fontWeight: '600' }}>{t('‹ Back to orders')}</Text>
       </Pressable>
-      {!ids.length ? (
-        <Banner kind="info" text={t('No orders selected. Go to Orders, tick the orders and tap Post Office Excel.')} />
-      ) : loadError ? (
+      {dates ? (
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          <DateField label={t('Orders saved from')} value={dates.from} onChange={(from) => pickDates({ from, to: dates.to < from ? from : dates.to })} max={todayISO()} />
+          <DateField label={t('To')} value={dates.to} onChange={(to) => pickDates({ from: dates.from > to && to >= '2020' ? to : dates.from, to })} max={todayISO()} />
+        </View>
+      ) : null}
+      {loadError ? (
         <>
           <Banner kind="danger" text={loadError} />
-          <Button title={t('Try again')} onPress={load} />
+          <Button title={t('Try again')} onPress={() => load(dates)} />
         </>
-      ) : !list ? (
+      ) : !list || stale ? (
         <Loading />
       ) : (
         <>
-          <View style={[st.top, !left && { backgroundColor: C.okTint }]}>
-            <Text style={{ fontSize: 18, fontWeight: '700', color: left ? C.action : C.ok }}>
-              {left ? t('{a} of {b} parcels ready', { a: done, b: items.length }) : t('All {n} parcels ready ✓', { n: items.length })}
-            </Text>
-            <Text style={{ color: left ? C.action : C.ok }}>{`COD ${cod} · PREPAID ${items.length - cod}`}</Text>
-          </View>
-          <Muted style={{ marginBottom: 12 }}>
-            {t('Scan or type the barcode. Only the 9 digits are enough: 585201264 becomes EY585201264IN. Everything is saved by itself.')}
-          </Muted>
+          {items.length ? (
+            <View style={[st.top, !open && { backgroundColor: C.okTint }]}>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: open ? C.action : C.ok }}>
+                {open ? t('{n} parcels', { n: items.length }) : t('All {n} parcels ready ✓', { n: items.length })}
+              </Text>
+              <Text style={{ color: open ? C.action : C.ok }}>{`COD ${cod} · PREPAID ${items.length - cod}`}</Text>
+            </View>
+          ) : null}
+          {items.length ? (
+            <View style={{ gap: 10, marginBottom: 12 }}>
+              <Button title={busy === 'excel' ? t('Preparing…') : t('⬇ Download Excel ({n} parcels)', { n: items.length })} onPress={() => act('excel')} loading={busy === 'excel'} disabled={!!busy} />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button
+                  kind="secondary"
+                  title={busy === 'owner' ? t('Sending…') : t('✉ Email to owner')}
+                  onPress={() => act('owner')}
+                  loading={busy === 'owner'}
+                  disabled={!!busy || !list.ownerEmail}
+                  style={{ flex: 1, paddingHorizontal: 6 }}
+                />
+                <Button
+                  kind="secondary"
+                  title={busy === 'post' ? t('Sending…') : wide ? t('✉ Send to Post Office') : t('✉ Post Office')}
+                  onPress={askPost}
+                  loading={busy === 'post'}
+                  disabled={!!busy || !list.postEmail || open > 0}
+                  style={{ flex: 1, paddingHorizontal: 6 }}
+                />
+              </View>
+              {!list.postEmail ? (
+                <Muted style={{ textAlign: 'center', fontSize: 13 }}>{t('The post office email is not set up on the server yet.')}</Muted>
+              ) : open ? (
+                <Muted style={{ textAlign: 'center', fontSize: 13 }}>{t('Send to Post Office opens when every barcode and weight is filled ({n} left).', { n: open })}</Muted>
+              ) : null}
+            </View>
+          ) : (
+            <Banner kind="info" text={t('No orders on these dates. Pick another day above.')} />
+          )}
+          {msg ? <Banner kind={msg.kind} text={msg.text} /> : null}
+          {left.size ? (
+            <Pressable onPress={() => setLeft(new Set())} style={{ paddingVertical: 6, marginBottom: 6 }}>
+              <Text style={{ color: C.action, fontSize: 14, fontWeight: '600' }}>{t('{n} left out of the Excel · put back', { n: left.size })}</Text>
+            </Pressable>
+          ) : null}
+          {items.length ? (
+            <Muted style={{ marginBottom: 12 }}>
+              {t('Barcode and grams ({a} of {b} filled): optional for the download. Scan or type them; only the 9 digits are enough. Saved by itself.', { a: done, b: items.length })}
+            </Muted>
+          ) : null}
           {list.sentAt ? (
             <Banner kind="warn" text={t('{n} of these parcels were already sent to the post office: {time}', { n: list.sentCount, time: dayTime(list.sentAt) })} />
           ) : null}
@@ -201,7 +272,7 @@ export default function PostOffice() {
                   </View>
                   <TypeBadge type={o.payment_type} />
                 </View>
-                <View style={{ flexDirection: 'row', gap: 10, width: wide ? 370 : '100%' }}>
+                <View style={{ flexDirection: 'row', gap: 10, width: wide ? 400 : '100%' }}>
                   <View style={{ flex: 1 }}>
                     <Input
                       ref={(el: ComponentRef<typeof TextInput> | null) => {
@@ -222,7 +293,7 @@ export default function PostOffice() {
                       error={!!d.error?.barcode}
                     />
                   </View>
-                  <View style={{ width: 116 }}>
+                  <View style={{ width: 96 }}>
                     <Input
                       ref={(el: ComponentRef<typeof TextInput> | null) => {
                         boxes.current[`grams${o.id}`] = el;
@@ -241,34 +312,14 @@ export default function PostOffice() {
                       error={!!d.error?.grams}
                     />
                   </View>
+                  <Pressable onPress={() => leaveOut(o.id)} accessibilityRole="button" accessibilityLabel={`${t('Leave out')} ${o.ship_name}`} hitSlop={6} style={st.x}>
+                    <Text style={{ fontSize: 18, color: C.muted }}>✕</Text>
+                  </Pressable>
                 </View>
                 {d.error ? <Text style={st.error}>{[d.error.barcode, d.error.grams].filter(Boolean).join(' · ')}</Text> : null}
               </Card>
             );
           })}
-          {msg ? <Banner kind={msg.kind} text={msg.text} /> : null}
-          <View style={{ gap: 10, marginTop: 6 }}>
-            <Button title={busy === 'excel' ? t('Preparing…') : t('⬇ Download Excel')} onPress={() => act('excel')} loading={busy === 'excel'} disabled={!!busy} />
-            <Button
-              kind="secondary"
-              title={busy === 'owner' ? t('Sending…') : t('✉ Email to owner')}
-              onPress={() => act('owner')}
-              loading={busy === 'owner'}
-              disabled={!!busy || !list.ownerEmail}
-            />
-            <Button
-              kind="secondary"
-              title={busy === 'post' ? t('Sending…') : t('✉ Send to Post Office')}
-              onPress={askPost}
-              loading={busy === 'post'}
-              disabled={!!busy || !list.postEmail || left > 0}
-            />
-            {!list.postEmail ? (
-              <Muted style={{ textAlign: 'center' }}>{t('The post office email is not set up on the server yet.')}</Muted>
-            ) : left ? (
-              <Muted style={{ textAlign: 'center' }}>{t('Send to Post Office opens when every barcode and weight is filled ({n} left).', { n: left })}</Muted>
-            ) : null}
-          </View>
           <Modal visible={confirm} transparent animationType="fade" onRequestClose={() => setConfirm(false)}>
             <Pressable style={{ flex: 1, backgroundColor: C.backdrop }} onPress={() => setConfirm(false)} />
             <View style={st.sheet}>
@@ -296,6 +347,7 @@ const st = StyleSheet.create({
   row: { padding: 12, gap: 10, marginBottom: 8 },
   rowWide: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   no: { width: 26, fontSize: 15, fontWeight: '700', color: C.muted, textAlign: 'center' },
+  x: { width: 26, alignItems: 'center', justifyContent: 'center' },
   error: { color: C.danger, fontSize: 13, width: '100%' },
   sheet: { position: 'absolute', left: 16, right: 16, top: '26%', maxWidth: 420, alignSelf: 'center', marginHorizontal: 'auto', backgroundColor: C.card, borderRadius: R.card, padding: 20 },
   sheetText: { fontSize: 15, color: C.muted, marginTop: 6, marginBottom: 16, lineHeight: 22 },

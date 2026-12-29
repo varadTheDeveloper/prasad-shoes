@@ -1,5 +1,6 @@
-// "Post Office Excel" screen (owner only): the India Post booking sheet for the ticked orders.
-//   POST /api/post/list   {orderIds}            -> the parcels with their barcode and weight, COD first
+// "Post Office Excel" screen (owner only): the India Post booking sheet for all orders of a day.
+//   GET  /api/post/list?from=&to=               -> the parcels saved on those days with barcode and weight, COD first
+//                                                  (no dates = the last day any order was saved)
 //   PUT  /api/post/item   {id, barcode, grams}  -> saves one parcel's barcode / weight while he types or scans
 //   POST /api/post/excel  {orderIds}            -> the .xlsx (barcodes not typed yet stay empty)
 //   POST /api/post/email  {orderIds, to, client_request_id} -> the same file to OWNER_EMAIL or POST_OFFICE_EMAIL
@@ -14,7 +15,7 @@ import { audit } from '../services/audit';
 import { mailReady, postOfficeReady, sendToOwner, sendToPostOffice } from '../services/mailer';
 import { buildPostExcel, codFirst, postCity, weightGrams, type PostOrder } from '../services/postExcel';
 import { cleanBarcode, type PostItem, type PostList } from '../../../shared/barcode';
-import { COD_FIXED } from '../../../shared/cod';
+import { COD_FIXED, isIsoDate } from '../../../shared/cod';
 
 const r = Router();
 r.use(requireAdmin);
@@ -23,12 +24,12 @@ const idList = z.array(z.number().int().positive()).min(1, 'Select at least one 
 const istDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 type Row = PostOrder & { id: number };
+const COLS = 'id, ship_name, address, landmark, district, state, pincode, mobile1, payment_type, amount, weight, barcode';
 /** The orders in the order picked. One that is gone is an error: a parcel left out would travel without booking details. */
 async function load(orderIds: number[]): Promise<Row[]> {
   const ids = [...new Set(orderIds)];
   const { rows } = await q(
-    `SELECT id, ship_name, address, landmark, district, state, pincode, mobile1, payment_type, amount, weight, barcode
-       FROM orders WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
+    `SELECT ${COLS} FROM orders WHERE id = ANY($1::int[]) AND deleted_at IS NULL`,
     [ids],
   );
   const byId = new Map(rows.map((o) => [o.id, o]));
@@ -48,11 +49,23 @@ const toItem = (o: Row): PostItem => ({
   grams: weightGrams(o.weight),
 });
 
-r.post(
+const isoDay = z.string().refine(isIsoDate, 'Pick a date');
+const MAX_PARCELS = 1000; // one screen; a wrong date range should not load years of orders
+r.get(
   '/list',
   h(async (req, res) => {
-    const { orderIds } = z.object({ orderIds: idList }).parse(req.body);
-    const orders = codFirst(await load(orderIds));
+    let { from, to } = z.object({ from: isoDay.optional(), to: isoDay.optional() }).parse(req.query);
+    if (!from || !to) {
+      const last = (await q(`SELECT to_char(max(created_at), 'YYYY-MM-DD') AS day FROM orders WHERE deleted_at IS NULL`)).rows[0].day as string | null;
+      from = to = last ?? istDate();
+    }
+    const { rows } = await q(
+      `SELECT ${COLS} FROM orders WHERE deleted_at IS NULL AND created_at >= $1::date AND created_at < ($2::date + 1)
+        ORDER BY id DESC LIMIT ${MAX_PARCELS + 1}`,
+      [from, to],
+    );
+    if (rows.length > MAX_PARCELS) throw new HttpError(400, 'VALIDATION', `More than ${MAX_PARCELS} orders in these dates. Pick fewer days.`);
+    const orders = codFirst(rows as Row[]);
     const ids = orders.map((o) => o.id);
     // Were some of them already emailed to the post office? (order ids only – no customer details in the log)
     const sent = await q(
@@ -62,6 +75,8 @@ r.post(
       [ids],
     );
     const out: PostList = {
+      from,
+      to,
       items: orders.map(toItem),
       ownerEmail: mailReady() ? env.mail.ownerEmails.join(', ') : '',
       postEmail: postOfficeReady() ? env.mail.postEmails.join(', ') : '',

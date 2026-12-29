@@ -295,7 +295,7 @@ test('Post Office email: only a complete sheet goes to the post office, once; th
   const [c1, c2] = [code(), code()];
   assert.equal((await call('PUT', '/post/item', { id: a, barcode: c1, grams: 800 }, owner)).status, 200);
   assert.equal((await call('PUT', '/post/item', { id: b, barcode: c2, grams: 990 }, owner)).status, 200);
-  assert.equal((await call('POST', '/post/list', { orderIds: [a, b] }, owner)).data.sentAt, null);
+  assert.equal((await call('GET', '/post/list', undefined, owner)).data.sentAt, null);
   const id = randomUUID();
   const [r1, r2] = [await post('post', id), await post('post', id)];
   assert.deepEqual([r1.status, r2.status, r2.data.repeated], [200, 200, true]);
@@ -307,7 +307,7 @@ test('Post Office email: only a complete sheet goes to the post office, once; th
   assert.match(m.text, /Parcels: 2 \(COD 1, Prepaid 1\)/);
   const x = unzip(attachment(m).bytes, 'xl/worksheets/sheet1.xml');
   assert.ok(x.includes(c1) && x.includes(c2));
-  const l = (await call('POST', '/post/list', { orderIds: [a, b] }, owner)).data;
+  const l = (await call('GET', '/post/list', undefined, owner)).data;
   assert.ok(l.sentAt && l.sentCount === 2);
 });
 

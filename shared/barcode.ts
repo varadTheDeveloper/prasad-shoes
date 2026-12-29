@@ -15,7 +15,7 @@ export function cleanGrams(s: string): number | null {
   return /^\d{1,5}$/.test(s.trim()) && n >= 20 && n <= 35_000 ? n : null;
 }
 
-/** One parcel on the Post Office screen (GET is POST /api/post/list, because the id list can be long). */
+/** One parcel on the Post Office screen (GET /api/post/list). */
 export interface PostItem {
   id: number;
   ship_name: string;
@@ -27,6 +27,8 @@ export interface PostItem {
   grams: number | null;
 }
 export interface PostList {
+  from: string; // the days shown, 'YYYY-MM-DD'
+  to: string;
   items: PostItem[];
   ownerEmail: string; // '' = email not set up on the server
   postEmail: string; // '' = POST_OFFICE_EMAIL not set on the server

@@ -12,10 +12,9 @@ import { useIsAdmin, usePermission } from '@/lib/auth';
 import { Banner, Button, Checkbox, Chip, Header, Input, Loading, Muted, useWide } from '@/components/ui';
 import { DateField } from '@/components/DateField';
 import { ExcelSheet } from '@/components/ExcelSheet';
-import { PostExcelSheet } from '@/components/PostExcelSheet';
 import { DiscardSheet, TypeChooser } from '@/components/TypeChooser';
 import { payText, shiftISO, shortDateTime, todayISO } from '@/lib/format';
-import { setPostSelection, setSelection } from '@/lib/selection';
+import { setSelection } from '@/lib/selection';
 import { pagesFor } from '@shared/label';
 import { C, R, TYPE_COLOR } from '@/lib/theme';
 import type { Order, PaymentType } from '@shared/types';
@@ -326,37 +325,6 @@ export default function Orders() {
     }
   }
 
-  // Owner only: "Post Office Excel" – opens the barcode / weight screen (app/post-office.tsx) for the ticked orders.
-  // His sheet has both types together: when the other type has orders for the same dates, a box asks to add them.
-  const [posting, setPosting] = useState(false);
-  const [postOthers, setPostOthers] = useState<number[] | null>(null);
-  async function askPostExcel() {
-    if (posting || selected.size === 0) return;
-    setPosting(true);
-    setSendMsg(null);
-    let others: number[] = [];
-    try {
-      const qs = new URLSearchParams({
-        type: ordType === 'COD' ? 'PREPAID' : 'COD',
-        ...(from ? { from } : {}),
-        ...(to ? { to } : {}),
-        printed,
-      }).toString();
-      others = (await api<{ ids: number[] }>('GET', `/orders/ids?${qs}`)).ids;
-    } catch (e) {
-      setPosting(false);
-      return setSendMsg({ kind: 'danger', text: t((e as Error).message) });
-    }
-    setPosting(false);
-    if (others.length) setPostOthers(others);
-    else postExcel([]);
-  }
-  function postExcel(others: number[]) {
-    setPostOthers(null);
-    setPostSelection([...[...selected].sort((a, b) => b - a), ...others]);
-    router.push('/post-office'); // the ticks stay, so Word / Print can follow
-  }
-
   async function sendToOwner() {
     if (sending || selected.size === 0) return;
     setSending(true);
@@ -378,17 +346,6 @@ export default function Orders() {
       setSending(false);
     }
   }
-
-  const postButton = (
-    <Button
-      kind="secondary"
-      title={posting ? t('Preparing…') : t('📮 Post Office Excel')}
-      onPress={askPostExcel}
-      loading={posting}
-      disabled={posting || sending || printing}
-      style={{ paddingHorizontal: 16 }}
-    />
-  );
 
   const statusChips = !deleted ? (
     <View style={st.chips}>
@@ -526,6 +483,13 @@ export default function Orders() {
         <View style={st.chooser}>
           <Muted style={{ marginBottom: 14 }}>{t('Pick which orders to see')}</Muted>
           <TypeChooser onPick={pickType} notes={chooserNotes} />
+          {/* Owner: the day's India Post sheet, PREPAID + COD together (client, 29 Dec 2026: "make it simple"). */}
+          {admin ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push('/post-office')} style={({ pressed }) => [st.post, pressed && { backgroundColor: C.pressed }]}>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: C.action }}>{t('📮 Post Office Excel')}</Text>
+              <Muted style={{ marginTop: 4 }}>{t('PREPAID and COD in one sheet')}</Muted>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     );
@@ -541,16 +505,6 @@ export default function Orders() {
         keepLabel={t('Keep')}
         onDiscard={leaveNow}
         onKeep={() => setAskClear(false)}
-      />
-      <PostExcelSheet
-        visible={!!postOthers}
-        type={ordType}
-        picked={selected.size}
-        others={postOthers?.length ?? 0}
-        range={from && from === to ? dmy(from) : excelRange || t('Any date')}
-        onBoth={() => postExcel(postOthers ?? [])}
-        onOnly={() => postExcel([])}
-        onCancel={() => setPostOthers(null)}
       />
       <Header
         // Phone + owner: List / Table share the top bar, so the short word fits ("COD orders" was cut to "COD or…").
@@ -630,9 +584,7 @@ export default function Orders() {
                 {t(pagesFor(selected.size) === 1 ? '{n} A4 page' : '{n} A4 pages', { n: pagesFor(selected.size) })}
               </Muted>
             </View>
-            {admin && !wide ? postButton : null}
             <View style={[st.footerButtons, admin && !wide && { justifyContent: 'space-between', gap: 8 }]}>
-              {admin && wide ? postButton : null}
               {admin ? (
                 <Button
                   kind="secondary"
@@ -669,6 +621,7 @@ export default function Orders() {
 
 const st = StyleSheet.create({
   chooser: { width: '100%', maxWidth: 560, alignSelf: 'center', padding: 18, paddingTop: 22 },
+  post: { marginTop: 16, borderRadius: R.card, borderWidth: 2, borderColor: C.action, backgroundColor: C.card, paddingVertical: 20, paddingHorizontal: 20, alignItems: 'center' },
   filters: { width: '100%', alignSelf: 'center', marginBottom: 4 },
   card: { backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: R.card, padding: 12, marginBottom: 10 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8 },

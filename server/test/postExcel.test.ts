@@ -85,16 +85,20 @@ test('the file: same sheet name, headings in rows 2-6, column names in row 7, pa
   assert.ok(x.includes('A &amp; B &lt;Shop&gt;') && !x.includes('r="10"'));
 });
 
-test('client 29 Dec 2026: COD parcels first, then 5 empty rows, then PREPAID without a price; serial numbers run on', async () => {
+test('client 29 Dec 2026: COD parcels first, then 15 empty rows for his website orders, then PREPAID without a price; serial numbers run on', async () => {
   const p = (n: string) => ({ ...base, ship_name: n, payment_type: 'PREPAID' as const, amount: 1299 });
   const c = (n: string) => ({ ...base, ship_name: n });
   const { file } = await buildPostExcel([p('P1'), c('C1'), p('P2'), c('C2'), c('C3')], '2026-12-29');
   const x = await (await JSZip.loadAsync(file)).file('xl/worksheets/sheet1.xml')!.async('string');
   const at = (ref: string) => x.match(new RegExp(`<c r="${ref}"[^>]*?(?:/>|>(.*?)</c>)`))?.[1]?.replace(/<[^>]+>/g, '') ?? '';
-  const rows = [8, 9, 10, 16, 17].map((r) => [at(`A${r}`), at(`F${r}`), at(`O${r}`), at(`P${r}`)]);
+  const rows = [8, 9, 10, 26, 27].map((r) => [at(`A${r}`), at(`F${r}`), at(`O${r}`), at(`P${r}`)]);
   assert.deepEqual(rows, [['1', 'C1', 'COD', '1799'], ['2', 'C2', 'COD', '1799'], ['3', 'C3', 'COD', '1799'], ['4', 'P1', '', ''], ['5', 'P2', '', '']]);
   assert.ok(!x.includes('1299'));
-  for (let r = 11; r <= 15; r++) assert.ok(!x.includes(`<row r="${r}"`), `row ${r} is empty`);
+  for (let r = 11; r <= 25; r++) {
+    const row = x.match(new RegExp(`<row r="${r}".*?</row>`))![0];
+    assert.equal((row.match(/<c r="[A-Z]+\d+" s="6"\/>/g) ?? []).length, 46, `row ${r}: 46 empty cells with borders`);
+    assert.ok(!/<v>|<t/.test(row));
+  }
   // only one type: no gap
   const only = await (await JSZip.loadAsync((await buildPostExcel([p('P1'), p('P2')], '2026-12-29')).file)).file('xl/worksheets/sheet1.xml')!.async('string');
   assert.ok(only.includes('<row r="8"') && only.includes('<row r="9"') && !only.includes('<row r="13"'));

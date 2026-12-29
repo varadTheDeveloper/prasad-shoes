@@ -198,8 +198,9 @@ function cell(ref: string, v: Cell | boolean, s: number): string {
   return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(v)}</t></is></c>`;
 }
 
-/** Empty rows between the last COD and the first PREPAID parcel (client, 29 Dec 2026: "at least 4-5"). */
-export const PREPAID_GAP = 5;
+/** Empty rows between the last COD and the first PREPAID parcel: after the download he types his website orders there
+ *  (client, 29 Dec 2026). Empty cells with the same borders and text style as the parcels. */
+export const PREPAID_GAP = 15;
 
 /** The Excel file. day = 'YYYY-MM-DD' (the day it is made, India time). */
 export async function buildPostExcel(orders: PostOrder[], day: string): Promise<{ file: Buffer; name: string }> {
@@ -208,7 +209,9 @@ export async function buildPostExcel(orders: PostOrder[], day: string): Promise<
   const cod = sorted.filter((o) => o.payment_type === 'COD').length;
   const gap = cod && cod < sorted.length ? PREPAID_GAP : 0; // only when the sheet has both
   // The serial number runs on over the gap, as in his own files.
-  const rows = sorted.map((o, i) => ({ r: 8 + i + (i >= cod ? gap : 0), cells: postRow(o, i + 1) }));
+  const parcels: (Cell | boolean)[][] = sorted.map((o, i) => postRow(o, i + 1));
+  parcels.splice(cod, 0, ...Array.from({ length: gap }, () => COLS.map(() => null)));
+  const rows = parcels.map((cells, i) => ({ r: 8 + i, cells }));
   const one = (r: number, ht: number, v: string, s: number) => `<row r="${r}" ht="${ht}" customHeight="1">${cell(`A${r}`, v, s)}</row>`;
   const last = colName(COLS.length - 1); // AT
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
